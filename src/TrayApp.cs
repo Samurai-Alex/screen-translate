@@ -29,7 +29,7 @@ namespace ScreenTranslate
         // Windows cuts the tray hint at this length; a longer text makes NotifyIcon throw.
         const int TrayTextLimit = 63;
 
-        readonly string settingsPath = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), SettingsFile);
+        readonly string settingsPath = DataFolder.PathOf(SettingsFile);
         readonly Settings settings;
         readonly GestureLogic gesture = new GestureLogic();
         readonly SelectionFrame frame = new SelectionFrame();
