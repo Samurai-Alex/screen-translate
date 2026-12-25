@@ -51,21 +51,79 @@ namespace ScreenTranslate
         }
     }
 
-    /// The translucent rectangle shown while the area is being dragged out.
+    /// The rectangle shown while the area is being dragged out: a faint fill with a clear outline around it, so the
+    /// area is seen on any page. The outline is a window of its own: one window has one opacity for all its pixels.
     sealed class SelectionFrame : OverlayWindow
     {
-        const double FrameOpacity = 0.3;
+        const double FillOpacity = 0.3;
+
+        readonly SelectionOutline outline = new SelectionOutline();
 
         public SelectionFrame() : base(true, true)
         {
             BackColor = Theme.Accent;
-            Opacity = FrameOpacity;
+            Opacity = FillOpacity;
         }
 
         public void ShowAt(Rectangle area)
         {
             Bounds = area;
             if (!Visible) Show();
+            outline.ShowAround(area);
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (!Visible) outline.Hide();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) outline.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    /// The outline of the selection: a line in the accent colour with a dark hairline outside it, so that one of the
+    /// two stands out on a light page and the other on a dark one.
+    sealed class SelectionOutline : OverlayWindow
+    {
+        const int LinePx = 2;
+        const int HairlinePx = 1;
+        // Not fully opaque on purpose: only a window with an opacity lets the mouse through to other programs.
+        const double OutlineOpacity = 0.9;
+
+        int hairline;
+
+        public SelectionOutline() : base(true, true)
+        {
+            BackColor = Theme.OnAccent;
+            Opacity = OutlineOpacity;
+            // Only thin strips are painted; a buffer as large as the selection for every mouse move would be slow.
+            DoubleBuffered = false;
+        }
+
+        public void ShowAround(Rectangle area)
+        {
+            int scale = Math.Max(1, (int)Math.Round(Native.DpiScaleAt(area.Location)));
+            hairline = HairlinePx * scale;
+            Bounds = area;
+            var strips = new Region(Rectangle.Empty);
+            foreach (Rectangle strip in SelectionShape.OutlineStrips(area.Size, (LinePx + HairlinePx) * scale)) strips.Union(strip);
+            Region old = Region;
+            Region = strips;
+            if (old != null) old.Dispose();
+            if (!Visible) Show();
+            // Painted at once and not when the message loop gets to it: the outline has to follow the mouse.
+            Invalidate();
+            Update();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            using (var line = new SolidBrush(Theme.Accent))
+                e.Graphics.FillRectangle(line, Rectangle.Inflate(ClientRectangle, -hairline, -hairline));
         }
     }
 

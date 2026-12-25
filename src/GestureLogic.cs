@@ -80,4 +80,23 @@ namespace ScreenTranslate
             state = State.Idle;
         }
     }
+
+    /// The look of the rectangle that is dragged out, as far as it is plain geometry.
+    public static class SelectionShape
+    {
+        /// The four strips of an outline that lies along the edges inside a rectangle of the given size;
+        /// the whole rectangle when it is too small to have a middle.
+        public static Rectangle[] OutlineStrips(Size size, int thickness)
+        {
+            if (size.Width <= 2 * thickness || size.Height <= 2 * thickness) return new[] { new Rectangle(Point.Empty, size) };
+            int between = size.Height - 2 * thickness;
+            return new[]
+            {
+                new Rectangle(0, 0, size.Width, thickness),
+                new Rectangle(0, size.Height - thickness, size.Width, thickness),
+                new Rectangle(0, thickness, thickness, between),
+                new Rectangle(size.Width - thickness, thickness, thickness, between),
+            };
+        }
+    }
 }
