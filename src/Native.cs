@@ -70,6 +70,11 @@ namespace ScreenTranslate
         const int VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12;
         const int VK_PRIOR = 0x21, VK_DOWN = 0x28, VK_INSERT = 0x2D, VK_DELETE = 0x2E, VK_DIVIDE = 0x6F, VK_NUMLOCK = 0x90;
 
+        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        const int ClassNameCapacity = 256;
+        const int PathCapacity = 1024;
+        const int EM_SETCUEBANNER = 0x1501;
+
         const uint MONITOR_DEFAULTTONEAREST = 2;
         const int MDT_EFFECTIVE_DPI = 0;
         const float DefaultDpi = 96f;
@@ -135,6 +140,29 @@ namespace ScreenTranslate
         {
             public uint Type;
             public InputUnion Data;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+
+            public Rectangle ToRectangle()
+            {
+                return Rectangle.FromLTRB(Left, Top, Right, Bottom);
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MONITORINFO
+        {
+            public int Size;
+            public RECT Monitor;
+            public RECT Work;
+            public uint Flags;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -224,6 +252,89 @@ namespace ScreenTranslate
         [DllImport("user32.dll")]
         static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screenDc, ref POINT position, ref SIZE size,
             IntPtr sourceDc, ref POINT sourcePoint, int colorKey, ref BLENDFUNCTION blend, int flags);
+
+        [DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr window, out RECT rect);
+
+        [DllImport("user32.dll")]
+        static extern bool IsZoomed(IntPtr window);
+
+        [DllImport("user32.dll")]
+        static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+        [DllImport("user32.dll")]
+        static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref int size);
+
+        [DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr handle);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, string lParam);
+
+        /// The window the user works in right now; zero for a moment while windows change places.
+        public static IntPtr ForegroundWindow()
+        {
+            return GetForegroundWindow();
+        }
+
+        /// Where a window and its monitor are, whether it is maximized, and its window class.
+        public static bool TryDescribe(IntPtr window, out Rectangle bounds, out Rectangle monitor, out bool maximized, out string className)
+        {
+            bounds = monitor = Rectangle.Empty;
+            maximized = false;
+            className = "";
+            RECT rect;
+            var info = new MONITORINFO { Size = Marshal.SizeOf(typeof(MONITORINFO)) };
+            if (window == IntPtr.Zero || !GetWindowRect(window, out rect)) return false;
+            if (!GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), ref info)) return false;
+            var name = new StringBuilder(ClassNameCapacity);
+            GetClassName(window, name, name.Capacity);
+            bounds = rect.ToRectangle();
+            monitor = info.Monitor.ToRectangle();
+            maximized = IsZoomed(window);
+            className = name.ToString();
+            return true;
+        }
+
+        /// The exe file of the program that owns a window; null when Windows does not tell.
+        public static string ProcessPathOf(IntPtr window)
+        {
+            uint processId;
+            GetWindowThreadProcessId(window, out processId);
+            IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+            if (process == IntPtr.Zero) return null;
+            try
+            {
+                var path = new StringBuilder(PathCapacity);
+                int size = path.Capacity;
+                return QueryFullProcessImageName(process, 0, path, ref size) ? path.ToString() : null;
+            }
+            finally
+            {
+                CloseHandle(process);
+            }
+        }
+
+        /// The grey prompt shown in an empty text box.
+        public static void SetPrompt(IntPtr textBox, string prompt)
+        {
+            SendMessage(textBox, EM_SETCUEBANNER, IntPtr.Zero, prompt);
+        }
 
         /// The modifiers held right now. Inside a keyboard hook this is the state before the key being handled.
         public static KeyModifiers HeldModifiers()

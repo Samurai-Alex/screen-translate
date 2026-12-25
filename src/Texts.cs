@@ -24,6 +24,10 @@ namespace ScreenTranslate
         public const string LanguageNotInstalledFormat = "{0} (не установлен)";
         public const string LanguageArrow = "→";
         public const string SettingsAutostart = "Запускать вместе с Windows";
+        public const string SettingsPauseHeading = "Где не мешать";
+        public const string SettingsPauseFullscreen = "Не срабатывать в играх и видео на весь экран";
+        public const string SettingsPausedAppsPrompt = "Ещё программы: game.exe, photoshop.exe";
+        public const string SettingsPausedAppsHint = "Там кнопка или клавиша работает как обычно. Имена через запятую, как в диспетчере задач.";
         public const string SettingsHowMouse = "Зажмите кнопку, обведите текст и отпустите. Короткий щелчок работает как обычно.";
         public const string SettingsHowKey = "Зажмите, обведите текст мышью и отпустите. Короткое нажатие работает как обычно.";
         public const string SettingsHowModifiers = "Зажмите клавиши, обведите текст мышью и отпустите.";

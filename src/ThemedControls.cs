@@ -81,6 +81,44 @@ namespace ScreenTranslate
         }
     }
 
+    /// A text box in a pill; the standard one has a frame and square corners.
+    sealed class PillTextBox : Control
+    {
+        const int PaddingPx = 16;
+
+        readonly TextBox box = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Control, ForeColor = Theme.Text };
+        readonly string prompt;
+
+        public PillTextBox(string text, string prompt)
+        {
+            this.prompt = prompt;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            box.Text = text;
+            box.TextChanged += (s, e) => OnTextChanged(e);
+            box.HandleCreated += (s, e) => Native.SetPrompt(box.Handle, prompt);
+            Controls.Add(box);
+        }
+
+        public override string Text
+        {
+            get { return box.Text; }
+            set { box.Text = value; }
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int padding = Theme.Scaled(this, PaddingPx);
+            box.SetBounds(padding, (Height - box.Height) / 2, Width - 2 * padding, box.Height);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Theme.Surface);
+            Theme.FillPill(e.Graphics, Theme.Control, ClientRectangle);
+        }
+    }
+
     /// A check box in the colours of the theme; the standard one is light with a blue tick.
     sealed class ThemedCheckBox : CheckBox
     {

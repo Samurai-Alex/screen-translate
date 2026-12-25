@@ -134,6 +134,31 @@ namespace ScreenTranslate
             var languageHint = new Label { Text = Texts.SettingsLanguagesHint };
             StyleHint(languageHint);
 
+            var pauseInFullscreen = new ThemedCheckBox
+            {
+                Text = Texts.SettingsPauseFullscreen,
+                Checked = settings.PauseInFullscreen,
+                AutoSize = true,
+                Margin = new Padding(0, 0, 0, GapPx),
+            };
+            pauseInFullscreen.CheckedChanged += (s, e) =>
+            {
+                settings.PauseInFullscreen = pauseInFullscreen.Checked;
+                RaiseChanged();
+            };
+            var pausedApps = new PillTextBox(settings.PausedApps, Texts.SettingsPausedAppsPrompt)
+            {
+                Size = new Size(ContentWidthPx, RowHeightPx),
+                Margin = Padding.Empty,
+            };
+            pausedApps.TextChanged += (s, e) =>
+            {
+                settings.PausedApps = pausedApps.Text;
+                RaiseChanged();
+            };
+            var pausedAppsHint = new Label { Text = Texts.SettingsPausedAppsHint };
+            StyleHint(pausedAppsHint);
+
             var startWithWindows = new ThemedCheckBox
             {
                 Text = Texts.SettingsAutostart,
@@ -157,6 +182,7 @@ namespace ScreenTranslate
             {
                 heading, row, hint,
                 Heading(Texts.SettingsLanguagesHeading), languageRow, languageHint,
+                Heading(Texts.SettingsPauseHeading), pauseInFullscreen, pausedApps, pausedAppsHint,
                 startWithWindows, done,
             }) layout.Controls.Add(control);
             Controls.Add(layout);

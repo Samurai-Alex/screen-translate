@@ -48,6 +48,7 @@ namespace ScreenTranslate
         KeyTriggerLogic keyLogic;
         SettingsWindow settingsWindow;
         ResultOverlay overlay;
+        string[] pausedApps;
         bool paused;
         int run;
 
@@ -80,6 +81,23 @@ namespace ScreenTranslate
         {
             settings.Save(settingsPath);
             Autostart.Apply(settings.Autostart);
+            pausedApps = AutoPause.ParseApps(settings.PausedApps);
+        }
+
+        /// True while the user is in a program that must be left alone: the trigger then acts there as if
+        /// this program was not running. Runs inside the hooks, so it only asks Windows a few quick questions.
+        bool StaysAway()
+        {
+            if (!settings.PauseInFullscreen && pausedApps.Length == 0) return false;
+            IntPtr window = Native.ForegroundWindow();
+            Rectangle bounds, monitor;
+            bool maximized;
+            string className;
+            if (settings.PauseInFullscreen && Native.TryDescribe(window, out bounds, out monitor, out maximized, out className)
+                && AutoPause.IsFullscreen(bounds, monitor, maximized, className)) return true;
+            if (pausedApps.Length == 0) return false;
+            string path = Native.ProcessPathOf(window);
+            return path != null && Array.IndexOf(pausedApps, AutoPause.NameOf(path)) >= 0;
         }
 
         void BuildMenu()
@@ -157,6 +175,7 @@ namespace ScreenTranslate
             switch (kind)
             {
                 case MouseEventKind.TriggerDown:
+                    if (StaysAway()) return false;
                     ui.Post(_ => CloseOverlay(), null);
                     return Apply(gesture.TriggerDown(position));
                 case MouseEventKind.TriggerUp:
@@ -184,6 +203,12 @@ namespace ScreenTranslate
             switch (result.Signal)
             {
                 case KeySignal.TriggerDown:
+                    if (StaysAway())
+                    {
+                        // Forgets the press, so the key goes to the program now and at its release.
+                        keyLogic = new KeyTriggerLogic(settings.Trigger);
+                        return false;
+                    }
                     ui.Post(_ => CloseOverlay(), null);
                     Apply(gesture.TriggerDown(MouseHook.CursorPosition()));
                     break;

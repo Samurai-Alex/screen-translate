@@ -9,6 +9,8 @@ namespace ScreenTranslate
         const string AutostartKey = "autostart";
         const string SourceKey = "source";
         const string TargetKey = "target";
+        const string PauseInFullscreenKey = "pause_fullscreen";
+        const string PausedAppsKey = "paused_apps";
         const string On = "on";
         const string Off = "off";
 
@@ -16,6 +18,10 @@ namespace ScreenTranslate
         public bool Autostart = true;
         public string Source = Languages.DefaultSource;
         public string Target = Languages.DefaultTarget;
+        /// The trigger is left alone in full-screen programs, so a game keeps its mouse buttons and keys.
+        public bool PauseInFullscreen = true;
+        /// Programs where the trigger is left alone, as the user typed them: "game.exe, other".
+        public string PausedApps = "";
 
         public LanguagePair Pair { get { return new LanguagePair(Source, Target); } }
 
@@ -37,6 +43,10 @@ namespace ScreenTranslate
                     settings.Source = value;
                 else if (key == TargetKey && Array.IndexOf(Languages.Targets, value) >= 0)
                     settings.Target = value;
+                else if (key == PauseInFullscreenKey && (value == On || value == Off))
+                    settings.PauseInFullscreen = value == On;
+                else if (key == PausedAppsKey)
+                    settings.PausedApps = value;
             }
             return settings;
         }
@@ -46,7 +56,10 @@ namespace ScreenTranslate
             return TriggerKey + "=" + Trigger + Environment.NewLine
                 + AutostartKey + "=" + (Autostart ? On : Off) + Environment.NewLine
                 + SourceKey + "=" + Source + Environment.NewLine
-                + TargetKey + "=" + Target + Environment.NewLine;
+                + TargetKey + "=" + Target + Environment.NewLine
+                + PauseInFullscreenKey + "=" + (PauseInFullscreen ? On : Off) + Environment.NewLine
+                // A pasted line break would start a new setting.
+                + PausedAppsKey + "=" + PausedApps.Replace('\r', ' ').Replace('\n', ' ') + Environment.NewLine;
         }
 
         public static Settings Load(string path)
