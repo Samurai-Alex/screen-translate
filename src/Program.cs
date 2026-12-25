@@ -13,7 +13,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Перевод области экрана")]
 [assembly: AssemblyProduct("ScreenTranslate")]
-[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
 // Without this the runtime falls back to old defaults, including outdated TLS.
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
