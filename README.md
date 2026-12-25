@@ -75,4 +75,4 @@
 
 - Сборка и тесты: `powershell -File build.ps1` (нужны Visual Studio Build Tools и Windows SDK).
 - Проверка без мыши: `bin\ScreenTranslate.exe --region x,y,ширина,высота папка [с:на]` переводит область один раз и кладёт в папку `overlay.png` и `result.txt`. Языки, например `en:ru`.
-- Вид окна настроек: `bin\ScreenTranslate.exe --settings x,y [шрифт]` показывает только это окно в точке экрана, не забирая фокус и ничего не сохраняя.
+- Вид окна настроек: `bin\ScreenTranslate.exe --settings x,y` показывает только это окно в точке экрана, не забирая фокус и ничего не сохраняя.

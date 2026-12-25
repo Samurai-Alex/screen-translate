@@ -41,22 +41,19 @@ namespace ScreenTranslate
         static readonly Color MenuSurface = Control;
         static readonly Color MenuHighlight = ControlPressed;
 
-        /// The font of the program's own windows, menus and messages.
-        public static string UiFontName { get; private set; } = PageFontName;
+        /// The font of the program's own windows, menus and messages. Windows 10 has no Segoe UI Variable.
+        public static readonly string UiFontName = FirstInstalled("Segoe UI Variable Text", PageFontName);
 
-        /// Takes the first of the fonts that this Windows has; without any of them the font stays as it is.
-        public static void UseUiFont(params string[] preferred)
+        /// The first of the fonts that this Windows has, or the last one when it has none of them.
+        static string FirstInstalled(params string[] names)
         {
-            foreach (string name in preferred)
+            foreach (string name in names)
             {
                 // A missing font is silently replaced by another one, which shows in the name.
                 using (var probe = new Font(name, MenuFontPt))
-                {
-                    if (probe.Name != name) continue;
-                    UiFontName = name;
-                    return;
-                }
+                    if (probe.Name == name) return name;
             }
+            return names[names.Length - 1];
         }
 
         /// A size written for 100 % scale, in the pixels of the monitor the control is on.
