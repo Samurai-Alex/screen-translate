@@ -40,3 +40,5 @@
   выбери нужный (для английского «English (United States)») и установи. Язык системы менять не нужно.
 
 Не работает поверх программ, запущенных от имени администратора.
+
+Последняя версия: https://github.com/Samurai-Alex/screen-translate/releases/latest
