@@ -26,11 +26,14 @@ namespace ScreenTranslate
     sealed class TrayApp : ApplicationContext
     {
         const string SettingsFile = "settings.ini";
+        const string HistoryFile = "history.json";
         // Windows cuts the tray hint at this length; a longer text makes NotifyIcon throw.
         const int TrayTextLimit = 63;
 
         readonly string settingsPath = DataFolder.PathOf(SettingsFile);
+        readonly string historyPath = DataFolder.PathOf(HistoryFile);
         readonly Settings settings;
+        readonly HistoryStore history;
         readonly GestureLogic gesture = new GestureLogic();
         readonly SelectionFrame frame = new SelectionFrame();
         readonly Toast toast = new Toast();
@@ -47,6 +50,7 @@ namespace ScreenTranslate
         KeyboardHook keyboard;
         KeyTriggerLogic keyLogic;
         SettingsWindow settingsWindow;
+        HistoryWindow historyWindow;
         ResultOverlay overlay;
         string[] pausedApps;
         bool paused;
@@ -57,6 +61,7 @@ namespace ScreenTranslate
         {
             bool firstRun = !File.Exists(settingsPath);
             settings = Settings.Load(settingsPath);
+            history = HistoryStore.Load(historyPath);
             ApplySettings();
 
             // Creating a window handle also sets up the context used to leave the mouse hook quickly.
@@ -111,6 +116,7 @@ namespace ScreenTranslate
             };
 
             menu.Items.Add(pause);
+            menu.Items.Add(Texts.MenuHistory, null, (s, e) => OpenHistory());
             menu.Items.Add(Texts.MenuSettings, null, (s, e) => OpenSettings());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Texts.MenuExit, null, (s, e) => ExitThread());
@@ -135,6 +141,25 @@ namespace ScreenTranslate
             settingsWindow.FormClosed += (s, e) => settingsWindow = null;
             settingsWindow.Show();
             settingsWindow.Activate();
+        }
+
+        void OpenHistory()
+        {
+            if (historyWindow == null)
+            {
+                historyWindow = new HistoryWindow(history, windowIcon, true);
+                historyWindow.Cleared += () => history.Save(historyPath);
+                historyWindow.FormClosed += (s, e) => historyWindow = null;
+                historyWindow.Show();
+            }
+            historyWindow.Activate();
+        }
+
+        void Remember(OverlayContent content)
+        {
+            if (!history.Add(content.Original, content.Translation, DateTime.Now)) return;
+            history.Save(historyPath);
+            if (historyWindow != null) historyWindow.Reload();
         }
 
         bool Suspended { get { return paused || settingsWindow != null; } }
@@ -275,6 +300,7 @@ namespace ScreenTranslate
                 return;
             }
             toast.HideNow();
+            Remember(content);
             overlay = new ResultOverlay(content);
             overlay.Copied += () => toast.ShowNear(content.Bounds, Texts.Copied, true);
             overlay.FormClosed += (s, e) =>
@@ -300,6 +326,7 @@ namespace ScreenTranslate
                 hook.Dispose();
                 if (keyboard != null) keyboard.Dispose();
                 if (settingsWindow != null) settingsWindow.Close();
+                if (historyWindow != null) historyWindow.Close();
                 tray.Visible = false;
                 tray.Dispose();
                 foreach (Icon icon in new[] { activeIcon, pausedIcon, windowIcon }) icon.Dispose();

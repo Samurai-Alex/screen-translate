@@ -7,6 +7,7 @@ namespace ScreenTranslate
         public const string TrayHintPaused = "Перевод области: на паузе";
 
         public const string MenuPause = "Пауза";
+        public const string MenuHistory = "История…";
         public const string MenuSettings = "Настройки…";
         public const string MenuExit = "Выход";
 
@@ -36,6 +37,11 @@ namespace ScreenTranslate
         public const string CaptureHint = "Подойдут боковые кнопки и колёсико мыши, клавиша или сочетание с Ctrl, Alt, Shift. Esc отменяет.";
         public const string CaptureNeedsMore = "Одной клавиши Ctrl, Alt или Shift мало: добавьте вторую или обычную клавишу.";
         public const string CaptureKeyNotAllowed = "Эта клавиша не подходит, выберите другую.";
+
+        public const string HistoryTitle = "Перевод области: история";
+        public const string HistoryEmpty = "Здесь появятся последние переводы";
+        public const string HistoryHint = "Щелчок по строке копирует перевод. История хранится только на этом компьютере.";
+        public const string HistoryClear = "Очистить";
 
         public const string TriggerBack = "Боковая кнопка «Назад»";
         public const string TriggerForward = "Боковая кнопка «Вперёд»";

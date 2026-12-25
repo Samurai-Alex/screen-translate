@@ -74,6 +74,7 @@ namespace ScreenTranslate
         const int ClassNameCapacity = 256;
         const int PathCapacity = 1024;
         const int EM_SETCUEBANNER = 0x1501;
+        const string DarkControlTheme = "DarkMode_Explorer";
 
         const uint MONITOR_DEFAULTTONEAREST = 2;
         const int MDT_EFFECTIVE_DPI = 0;
@@ -225,6 +226,9 @@ namespace ScreenTranslate
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        static extern int SetWindowTheme(IntPtr window, string application, string idList);
+
         [DllImport("user32.dll")]
         static extern IntPtr MonitorFromPoint(POINT point, uint flags);
 
@@ -328,6 +332,12 @@ namespace ScreenTranslate
             {
                 CloseHandle(process);
             }
+        }
+
+        /// Dark scroll bars for a list in a dark window. Older Windows 10 builds keep the light ones.
+        public static void UseDarkScrollBars(IntPtr control)
+        {
+            SetWindowTheme(control, DarkControlTheme, null);
         }
 
         /// The grey prompt shown in an empty text box.

@@ -42,17 +42,9 @@ namespace ScreenTranslate
     }
 
     /// The settings: what to hold for a selection, the languages, and the start with Windows. Every change applies at once.
-    sealed class SettingsWindow : Form, IMessageFilter
+    sealed class SettingsWindow : ThemedWindow, IMessageFilter
     {
-        const float FontPt = 10f;
-        const float HeadingFontPt = 11f;
-        const int EdgePx = 22;
-        const int GapPx = 10;
-        const int SectionGapPx = 22;
-        const int ValueWidthPx = 290;
-        const int RowHeightPx = 36;
-        const int ButtonWidthPx = 110;
-        const int ContentWidthPx = ValueWidthPx + GapPx + ButtonWidthPx;
+        const int ValueWidthPx = ContentWidthPx - GapPx - ButtonWidthPx;
         const int LanguageArrowWidthPx = 30;
         const int LanguageWidthPx = (ContentWidthPx - LanguageArrowWidthPx) / 2;
         const int ValuePaddingPx = 16;
@@ -61,11 +53,9 @@ namespace ScreenTranslate
         const int XButtonMask = 0xFFFF;
 
         readonly Settings settings;
-        readonly bool takesFocus;
         readonly PillField value = new PillField();
-        readonly Label hint = new Label();
-        readonly PillButton change = RowButton();
-        readonly Font headingFont = new Font(Theme.UiFontName, HeadingFontPt, FontStyle.Bold);
+        readonly Label hint = Hint("", HintHeightPx);
+        readonly PillButton change = RowButton(Texts.SettingsChange);
 
         bool capturing;
         KeyModifiers capturedModifiers;
@@ -74,26 +64,10 @@ namespace ScreenTranslate
         public event Action Changed;
 
         /// recognizerTags: the languages Windows can read, as Windows names them.
-        /// takesFocus is false only for the look check, which must not pull the keyboard away from the user's work.
         public SettingsWindow(Settings settings, IReadOnlyList<string> recognizerTags, Icon icon, bool takesFocus)
+            : base(Texts.SettingsTitle, icon, takesFocus)
         {
             this.settings = settings;
-            this.takesFocus = takesFocus;
-
-            Text = Texts.SettingsTitle;
-            Icon = icon;
-            Font = new Font(Theme.UiFontName, FontPt);
-            BackColor = Theme.Surface;
-            ForeColor = Theme.Text;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            AutoScaleDimensions = new SizeF(Theme.DesignDpi, Theme.DesignDpi);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            AutoSize = true;
-            AutoSizeMode = AutoSizeMode.GrowAndShrink;
-
-            Label heading = Heading(Texts.SettingsTriggerHeading);
 
             value.AutoSize = false;
             value.Size = new Size(ValueWidthPx, RowHeightPx);
@@ -102,12 +76,6 @@ namespace ScreenTranslate
             value.Margin = new Padding(0, 0, GapPx, 0);
 
             change.Click += (s, e) => { if (capturing) StopCapture(); else StartCapture(); };
-
-            var row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
-            row.Controls.Add(value);
-            row.Controls.Add(change);
-
-            StyleHint(hint);
 
             var installed = recognizerTags.Select(Languages.CodeOf).ToList();
             var source = new ThemedDropDown(Languages.SourceChoices(recognizerTags, settings.Source), settings.Source,
@@ -124,15 +92,11 @@ namespace ScreenTranslate
                 ForeColor = Theme.TextMuted,
                 Margin = Padding.Empty,
             };
-            var languageRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
             foreach (ThemedDropDown list in new[] { source, target })
             {
                 list.Size = new Size(LanguageWidthPx, RowHeightPx);
                 list.Margin = Padding.Empty;
             }
-            languageRow.Controls.AddRange(new Control[] { source, arrow, target });
-            var languageHint = new Label { Text = Texts.SettingsLanguagesHint };
-            StyleHint(languageHint);
 
             var pauseInFullscreen = new ThemedCheckBox
             {
@@ -156,8 +120,6 @@ namespace ScreenTranslate
                 settings.PausedApps = pausedApps.Text;
                 RaiseChanged();
             };
-            var pausedAppsHint = new Label { Text = Texts.SettingsPausedAppsHint };
-            StyleHint(pausedAppsHint);
 
             var startWithWindows = new ThemedCheckBox
             {
@@ -172,54 +134,23 @@ namespace ScreenTranslate
                 RaiseChanged();
             };
 
-            PillButton done = RowButton();
-            done.Text = Texts.SettingsDone;
+            PillButton done = RowButton(Texts.SettingsDone);
             done.Anchor = AnchorStyles.Right;
             done.Click += (s, e) => Close();
 
-            var layout = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(EdgePx) };
-            foreach (Control control in new Control[]
-            {
-                heading, row, hint,
-                Heading(Texts.SettingsLanguagesHeading), languageRow, languageHint,
-                Heading(Texts.SettingsPauseHeading), pauseInFullscreen, pausedApps, pausedAppsHint,
-                startWithWindows, done,
-            }) layout.Controls.Add(control);
-            Controls.Add(layout);
+            AddRows(
+                Heading(Texts.SettingsTriggerHeading), Row(value, change), hint,
+                Heading(Texts.SettingsLanguagesHeading), Row(source, arrow, target), Hint(Texts.SettingsLanguagesHint, HintHeightPx),
+                Heading(Texts.SettingsPauseHeading), pauseInFullscreen, pausedApps, Hint(Texts.SettingsPausedAppsHint, HintHeightPx),
+                startWithWindows, done);
 
             ShowTrigger();
             Application.AddMessageFilter(this);
         }
 
-        protected override bool ShowWithoutActivation { get { return !takesFocus; } }
-
-        Label Heading(string text)
-        {
-            return new Label { Text = text, Font = headingFont, AutoSize = true, Margin = new Padding(0, 0, 0, GapPx) };
-        }
-
-        static void StyleHint(Label label)
-        {
-            label.AutoSize = false;
-            label.Size = new Size(ContentWidthPx, HintHeightPx);
-            label.ForeColor = Theme.TextMuted;
-            label.Margin = new Padding(0, GapPx, 0, SectionGapPx);
-        }
-
         void RaiseChanged()
         {
             if (Changed != null) Changed();
-        }
-
-        static PillButton RowButton()
-        {
-            return new PillButton { Size = new Size(ButtonWidthPx, RowHeightPx), Margin = Padding.Empty };
-        }
-
-        protected override void OnHandleCreated(EventArgs e)
-        {
-            base.OnHandleCreated(e);
-            Native.UseDarkTitleBar(Handle);
         }
 
         void ShowTrigger()
@@ -327,12 +258,7 @@ namespace ScreenTranslate
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
-            {
-                Application.RemoveMessageFilter(this);
-                headingFont.Dispose();
-                Font.Dispose();
-            }
+            if (disposing) Application.RemoveMessageFilter(this);
             base.Dispose(disposing);
         }
     }
