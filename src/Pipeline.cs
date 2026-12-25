@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -18,6 +19,8 @@ namespace ScreenTranslate
     sealed class Reading
     {
         public List<TextBlock> Blocks;
+        /// Some lines are already in the language of the translation and were left out.
+        public bool LeftTargetLines;
         public long OcrMs;
 
         public List<string> Texts { get { return Blocks.Select(b => b.Text).ToList(); } }
@@ -33,20 +36,38 @@ namespace ScreenTranslate
         {
             using (Bitmap capture = ScreenCapture.Grab(selection))
             {
-                Reading reading = await ReadAsync(capture, languages.Source);
-                if (reading.Blocks.Count == 0) throw new PipelineException(Texts.NoText);
+                Reading reading = await ReadAsync(capture, languages);
+                if (reading.Blocks.Count == 0) throw new PipelineException(reading.LeftTargetLines ? Texts.AlreadyTranslated : Texts.NoText);
                 var clock = Stopwatch.StartNew();
                 string[] translated = await Translator.TranslateAsync(reading.Texts, languages);
                 return Compose(selection, capture, reading, translated, clock.ElapsedMilliseconds, true);
             }
         }
 
-        public static async Task<Reading> ReadAsync(Bitmap capture, string source)
+        public static async Task<Reading> ReadAsync(Bitmap capture, LanguagePair languages)
         {
             var clock = Stopwatch.StartNew();
-            var blocks = TextBlocks.Group(await OcrReader.ReadAsync(capture, source), Languages.IsSpaced(source));
+            // A line that is already in the target language can only be told from the rest when Windows reads that language too.
+            bool both = Languages.WrittenApart(languages) && OcrReader.CanRead(languages.Target);
+            List<OcrLine>[] read = both
+                ? await OcrReader.ReadAsync(capture, languages.Source, languages.Target)
+                : await OcrReader.ReadAsync(capture, languages.Source);
+            List<OcrLine> lines = both ? await Task.Run(() => WithoutTargetLines(read[0], read[1], languages)) : read[0];
+            var blocks = TextBlocks.Group(lines, Languages.IsSpaced(languages.Source));
             TextBlocks.UnifyFontSizes(blocks);
-            return new Reading { Blocks = blocks, OcrMs = clock.ElapsedMilliseconds };
+            return new Reading { Blocks = blocks, LeftTargetLines = lines.Count < read[0].Count, OcrMs = clock.ElapsedMilliseconds };
+        }
+
+        static List<OcrLine> WithoutTargetLines(List<OcrLine> sourceLines, List<OcrLine> targetLines, LanguagePair languages)
+        {
+            try { return TargetText.ToTranslate(sourceLines, targetLines, Written(languages.Source), Written(languages.Target)); }
+            // The dictionaries are a service of Windows; when it fails, everything is translated as it was read.
+            catch (COMException) { return sourceLines; }
+        }
+
+        static WrittenLanguage Written(string code)
+        {
+            return new WrittenLanguage(letter => Languages.Writes(code, letter), SpellDictionary.For(code));
         }
 
         /// Lays the translations over the selection. withBackground: also keep a screenshot to draw under them;

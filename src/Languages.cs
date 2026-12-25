@@ -47,6 +47,33 @@ namespace ScreenTranslate
             { "hi", "Хинди" }, { "id", "Индонезийский" },
         };
 
+        enum Alphabet { Latin, Cyrillic, Greek, Hebrew, Arabic, Devanagari, Thai, Korean, Chinese, Kana }
+
+        /// Every language that is not listed here is written in Latin letters.
+        static readonly Dictionary<string, Alphabet> Alphabets = new Dictionary<string, Alphabet>
+        {
+            { "ru", Alphabet.Cyrillic }, { "uk", Alphabet.Cyrillic }, { "be", Alphabet.Cyrillic }, { "kk", Alphabet.Cyrillic },
+            { "bg", Alphabet.Cyrillic }, { "sr", Alphabet.Cyrillic }, { "el", Alphabet.Greek }, { "he", Alphabet.Hebrew },
+            { "ar", Alphabet.Arabic }, { "hi", Alphabet.Devanagari }, { "th", Alphabet.Thai }, { "ko", Alphabet.Korean },
+            { SimplifiedChinese, Alphabet.Chinese }, { TraditionalChinese, Alphabet.Chinese }, { Japanese, Alphabet.Kana },
+        };
+
+        /// Where the letters of each alphabet stand in Unicode: first and last sign of every range.
+        static readonly Dictionary<Alphabet, char[]> LetterRanges = new Dictionary<Alphabet, char[]>
+        {
+            { Alphabet.Latin, new[] { 'A', '\u024F' } },
+            { Alphabet.Cyrillic, new[] { '\u0400', '\u052F' } },
+            { Alphabet.Greek, new[] { '\u0370', '\u03FF' } },
+            { Alphabet.Hebrew, new[] { '\u0590', '\u05FF' } },
+            { Alphabet.Arabic, new[] { '\u0600', '\u06FF' } },
+            { Alphabet.Devanagari, new[] { '\u0900', '\u097F' } },
+            { Alphabet.Thai, new[] { '\u0E00', '\u0E7F' } },
+            { Alphabet.Korean, new[] { '\u1100', '\u11FF', '\uAC00', '\uD7AF' } },
+            { Alphabet.Chinese, new[] { '\u3400', '\u9FFF' } },
+            // Japanese mixes its own two alphabets with Chinese signs.
+            { Alphabet.Kana, new[] { '\u3040', '\u30FF', '\u3400', '\u9FFF' } },
+        };
+
         /// The Russian name of a language; an unknown code is shown as it is.
         public static string NameOf(string code)
         {
@@ -77,6 +104,29 @@ namespace ScreenTranslate
         public static bool IsSpaced(string code)
         {
             return code != SimplifiedChinese && code != TraditionalChinese && code != Japanese;
+        }
+
+        /// True for a letter of the alphabet the language is written in.
+        public static bool Writes(string code, char letter)
+        {
+            if (!char.IsLetter(letter)) return false;
+            char[] ranges = LetterRanges[AlphabetOf(code)];
+            for (int i = 0; i < ranges.Length; i += 2)
+                if (letter >= ranges[i] && letter <= ranges[i + 1]) return true;
+            return false;
+        }
+
+        /// The recognition of one language cannot read the other: the alphabets differ. Only then is a line of the wrong
+        /// language read as nonsense and can be told from a real one; the words must stand apart for that.
+        public static bool WrittenApart(LanguagePair languages)
+        {
+            return AlphabetOf(languages.Source) != AlphabetOf(languages.Target) && IsSpaced(languages.Source) && IsSpaced(languages.Target);
+        }
+
+        static Alphabet AlphabetOf(string code)
+        {
+            Alphabet alphabet;
+            return Alphabets.TryGetValue(code, out alphabet) ? alphabet : Alphabet.Latin;
         }
 
         /// The recognition language of Windows for a source code; null when its pack is not installed.

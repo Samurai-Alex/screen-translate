@@ -20,8 +20,7 @@ namespace ScreenTranslate
         // The engine misses text that touches the image edge.
         const int MarginPx = 16;
 
-        static OcrEngine engine;
-        static string engineSource;
+        static readonly Dictionary<string, OcrEngine> Engines = new Dictionary<string, OcrEngine>();
 
         /// The recognition languages installed in Windows, as Windows names them.
         public static List<string> InstalledTags()
@@ -29,46 +28,60 @@ namespace ScreenTranslate
             return OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag).ToList();
         }
 
-        /// Null when Windows has no recognition for the language. Asked again every time then: the user may install it meanwhile.
-        static OcrEngine EngineFor(string source)
+        public static bool CanRead(string language)
         {
-            if (engine == null || engineSource != source)
-            {
-                string tag = Languages.RecognizerFor(source, InstalledTags());
-                engine = tag == null ? null : OcrEngine.TryCreateFromLanguage(new Language(tag));
-                engineSource = source;
-            }
+            return EngineFor(language) != null;
+        }
+
+        /// Null when Windows has no recognition for the language. Asked again every time then: the user may install it meanwhile.
+        static OcrEngine EngineFor(string language)
+        {
+            OcrEngine engine;
+            if (Engines.TryGetValue(language, out engine)) return engine;
+            string tag = Languages.RecognizerFor(language, InstalledTags());
+            engine = tag == null ? null : OcrEngine.TryCreateFromLanguage(new Language(tag));
+            if (engine != null) Engines[language] = engine;
             return engine;
         }
 
-        /// Recognised lines with their boxes in the pixels of the given screenshot.
-        public static async Task<List<OcrLine>> ReadAsync(Bitmap capture, string source)
+        /// What the recognition of each of the languages reads in the screenshot, in the order of the languages:
+        /// lines with their boxes in the pixels of the screenshot.
+        public static async Task<List<OcrLine>[]> ReadAsync(Bitmap capture, params string[] languages)
         {
-            OcrEngine ocr = EngineFor(source);
-            if (ocr == null) throw new PipelineException(string.Format(Texts.NoOcrLanguageFormat, Languages.NameOf(source)));
-            bool spaced = Languages.IsSpaced(source);
+            var engines = new OcrEngine[languages.Length];
+            for (int i = 0; i < languages.Length; i++)
+            {
+                engines[i] = EngineFor(languages[i]);
+                if (engines[i] == null) throw new PipelineException(string.Format(Texts.NoOcrLanguageFormat, Languages.NameOf(languages[i])));
+            }
 
             int longest = Math.Max(capture.Width, capture.Height);
-            var passes = new List<List<OcrLine>>();
+            var readings = new List<OcrLine>[languages.Length];
             foreach (int scale in Scales.Where(s => longest * s + 2 * MarginPx <= OcrEngine.MaxImageDimension))
-                passes.Add(await ReadAtScaleAsync(ocr, capture, scale, spaced));
-            if (passes.Count == 0) throw new PipelineException(Texts.AreaTooLarge);
-            return passes.Aggregate(TextBlocks.MergePasses);
+            {
+                // The picture is prepared once for all languages.
+                using (SoftwareBitmap image = await Task.Run(() => Prepare(capture, scale)))
+                {
+                    for (int i = 0; i < engines.Length; i++)
+                    {
+                        List<OcrLine> lines = Lines(await engines[i].RecognizeAsync(image), scale, Languages.IsSpaced(languages[i]));
+                        readings[i] = readings[i] == null ? lines : TextBlocks.MergePasses(readings[i], lines);
+                    }
+                }
+            }
+            if (readings[0] == null) throw new PipelineException(Texts.AreaTooLarge);
+            return readings;
         }
 
-        static async Task<List<OcrLine>> ReadAtScaleAsync(OcrEngine ocr, Bitmap capture, int scale, bool spaced)
+        static List<OcrLine> Lines(OcrResult result, int scale, bool spaced)
         {
-            using (SoftwareBitmap image = await Task.Run(() => Prepare(capture, scale)))
+            return TextBlocks.Lines(result.Lines.Select(line => line.Words.Select(word =>
             {
-                OcrResult result = await ocr.RecognizeAsync(image);
-                return TextBlocks.Lines(result.Lines.Select(line => line.Words.Select(word =>
-                {
-                    var r = word.BoundingRect;
-                    return new OcrWord(word.Text, new RectangleF(
-                        ((float)r.X - MarginPx) / scale, ((float)r.Y - MarginPx) / scale,
-                        (float)r.Width / scale, (float)r.Height / scale));
-                }).ToList()), spaced);
-            }
+                var r = word.BoundingRect;
+                return new OcrWord(word.Text, new RectangleF(
+                    ((float)r.X - MarginPx) / scale, ((float)r.Y - MarginPx) / scale,
+                    (float)r.Width / scale, (float)r.Height / scale));
+            }).ToList()), spaced);
         }
 
         static SoftwareBitmap Prepare(Bitmap capture, int scale)

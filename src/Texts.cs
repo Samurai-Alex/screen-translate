@@ -56,6 +56,7 @@ namespace ScreenTranslate
         public const string Translating = "Перевожу…";
         public const string Copied = "Скопировано";
         public const string NoText = "Текст не найден";
+        public const string AlreadyTranslated = "Этот текст уже на языке перевода";
         public const string TranslatorUnavailable = "Переводчик не отвечает. Проверьте интернет";
         public const string NoOcrLanguageFormat = "В Windows не установлен язык распознавания: {0}";
         public const string AreaTooLarge = "Область слишком большая";

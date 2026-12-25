@@ -112,5 +112,21 @@ namespace ScreenTranslate.Tests
             Check.Equal(2, blocks.Count, "blocks");
             Check.Equal("これは長い文章の続きです。", blocks[0].Text);
         }
+
+        public static void EveryLanguageKnowsItsOwnLetters()
+        {
+            Check.True(Languages.Writes("ru", 'я') && Languages.Writes("uk", 'ї') && Languages.Writes("en", 'q') && Languages.Writes("pl", 'ł'), "own letters");
+            Check.True(!Languages.Writes("ru", 'q') && !Languages.Writes("en", 'я') && !Languages.Writes("en", '7') && !Languages.Writes("ru", '-'), "foreign letters, digits and marks");
+            Check.True(Languages.Writes("el", 'λ') && Languages.Writes("ja", 'の') && Languages.Writes("ja", '語') && Languages.Writes("ko", '한'), "other alphabets");
+        }
+
+        public static void LanguagesAreToldApartOnlyByDifferentAlphabetsWithSpaces()
+        {
+            Check.True(Languages.WrittenApart(new LanguagePair("en", "ru")), "Latin and Cyrillic");
+            Check.True(Languages.WrittenApart(new LanguagePair("ru", "en")), "Cyrillic and Latin");
+            Check.True(!Languages.WrittenApart(new LanguagePair("en", "pl")), "both Latin");
+            Check.True(!Languages.WrittenApart(new LanguagePair("ru", "uk")), "both Cyrillic");
+            Check.True(!Languages.WrittenApart(new LanguagePair("ja", "ru")), "no spaces between the words");
+        }
     }
 }

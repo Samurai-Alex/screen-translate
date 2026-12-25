@@ -55,7 +55,7 @@ namespace ScreenTranslate
                 {
                     long picture = PinnedLogic.Hash(ScreenCapture.ReadBytes(capture));
                     if (!logic.NeedsReading(picture)) return;
-                    Reading reading = await Pipeline.ReadAsync(capture, languages.Source);
+                    Reading reading = await Pipeline.ReadAsync(capture, languages);
                     string text = reading.Original;
                     switch (logic.Decide(picture, text, clock.ElapsedMilliseconds))
                     {
