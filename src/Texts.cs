@@ -6,6 +6,8 @@ namespace ScreenTranslate
         public const string TrayHintFormat = "Перевод области: {0}";
         public const string TrayHintPaused = "Перевод области: на паузе";
 
+        public const string MenuUpdateFormat = "Вышла версия {0}: открыть страницу";
+        public const string UpdateNoteFormat = "Вышла версия {0}. Страница загрузки открывается из меню значка.";
         public const string MenuPause = "Пауза";
         public const string MenuHistory = "История…";
         public const string MenuSettings = "Настройки…";

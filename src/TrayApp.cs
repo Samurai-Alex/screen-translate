@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Threading;
@@ -29,6 +30,7 @@ namespace ScreenTranslate
         const string HistoryFile = "history.json";
         // Windows cuts the tray hint at this length; a longer text makes NotifyIcon throw.
         const int TrayTextLimit = 63;
+        const int UpdateNoteMs = 8000;
 
         readonly string settingsPath = DataFolder.PathOf(SettingsFile);
         readonly string historyPath = DataFolder.PathOf(HistoryFile);
@@ -43,6 +45,7 @@ namespace ScreenTranslate
         readonly Icon pausedIcon = AppIcons.Tray(true);
         readonly Icon windowIcon = AppIcons.Window();
         readonly MouseHook hook;
+        readonly UpdateChecker updates = new UpdateChecker();
         readonly SynchronizationContext ui;
         readonly RegisteredWaitHandle settingsRequests;
 
@@ -53,6 +56,9 @@ namespace ScreenTranslate
         HistoryWindow historyWindow;
         ResultOverlay overlay;
         PinnedArea pinned;
+        // The first lines of the tray menu while a newer version waits to be downloaded.
+        ToolStripItem updateItem;
+        Release update;
         string[] pausedApps;
         bool paused;
         int run;
@@ -76,6 +82,7 @@ namespace ScreenTranslate
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenSettings(); };
             tray.Visible = true;
             UpdateTray();
+            updates.Found += OfferUpdate;
 
             settingsRequests = ThreadPool.RegisterWaitForSingleObject(
                 showSettings, (state, timedOut) => ui.Post(_ => OpenSettings(), null), null, Timeout.Infinite, false);
@@ -121,6 +128,23 @@ namespace ScreenTranslate
             menu.Items.Add(Texts.MenuSettings, null, (s, e) => OpenSettings());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Texts.MenuExit, null, (s, e) => ExitThread());
+        }
+
+        /// Tells about a newer version once and keeps a line for it at the top of the tray menu.
+        void OfferUpdate(Release release)
+        {
+            update = release;
+            string version = UpdateInfo.Label(release.Version);
+            if (updateItem == null)
+            {
+                updateItem = new ToolStripMenuItem();
+                // UpdateInfo lets through only pages of GitHub itself.
+                updateItem.Click += (s, e) => Process.Start(update.Page);
+                menu.Items.Insert(0, updateItem);
+                menu.Items.Insert(1, new ToolStripSeparator());
+            }
+            updateItem.Text = string.Format(Texts.MenuUpdateFormat, version);
+            tray.ShowBalloonTip(UpdateNoteMs, Texts.AppName, string.Format(Texts.UpdateNoteFormat, version), ToolTipIcon.None);
         }
 
         void OpenSettings()
@@ -346,6 +370,7 @@ namespace ScreenTranslate
             if (disposing)
             {
                 settingsRequests.Unregister(null);
+                updates.Dispose();
                 hook.Dispose();
                 if (keyboard != null) keyboard.Dispose();
                 if (settingsWindow != null) settingsWindow.Close();
