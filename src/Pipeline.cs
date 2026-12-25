@@ -37,7 +37,7 @@ namespace ScreenTranslate
                 if (reading.Blocks.Count == 0) throw new PipelineException(Texts.NoText);
                 var clock = Stopwatch.StartNew();
                 string[] translated = await Translator.TranslateAsync(reading.Texts, languages);
-                return Compose(selection, capture, reading, translated, clock.ElapsedMilliseconds);
+                return Compose(selection, capture, reading, translated, clock.ElapsedMilliseconds, true);
             }
         }
 
@@ -49,8 +49,9 @@ namespace ScreenTranslate
             return new Reading { Blocks = blocks, OcrMs = clock.ElapsedMilliseconds };
         }
 
-        /// Lays the translations over the screenshot of the selection.
-        public static OverlayContent Compose(Rectangle selection, Bitmap capture, Reading reading, string[] translated, long translateMs)
+        /// Lays the translations over the selection. withBackground: also keep a screenshot to draw under them;
+        /// a pinned area does without it and shows the live screen.
+        public static OverlayContent Compose(Rectangle selection, Bitmap capture, Reading reading, string[] translated, long translateMs, bool withBackground)
         {
             Rectangle screen = Screen.FromRectangle(selection).Bounds;
             float dpiScale = Native.DpiScaleAt(selection.Location);
@@ -62,11 +63,15 @@ namespace ScreenTranslate
             var bounds = new Rectangle(selection.Location, Size.Ceiling(layout.Size));
             bounds.Intersect(Rectangle.Union(screen, selection));
 
-            // The window may be larger than the selection, so the screen under the extra part is
-            // captured too; the first screenshot goes on top to keep text and background in step.
-            Bitmap background = ScreenCapture.Grab(bounds);
-            using (var g = Graphics.FromImage(background))
-                g.DrawImageUnscaled(capture, 0, 0);
+            Bitmap background = null;
+            if (withBackground)
+            {
+                // The window may be larger than the selection, so the screen under the extra part is
+                // captured too; the first screenshot goes on top to keep text and background in step.
+                background = ScreenCapture.Grab(bounds);
+                using (var g = Graphics.FromImage(background))
+                    g.DrawImageUnscaled(capture, 0, 0);
+            }
 
             return new OverlayContent
             {
@@ -75,6 +80,7 @@ namespace ScreenTranslate
                 Blocks = layout.Blocks,
                 Original = reading.Original,
                 Translation = string.Join(Environment.NewLine, translated),
+                Translations = translated,
                 OcrMs = reading.OcrMs,
                 TranslateMs = translateMs,
             };

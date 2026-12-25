@@ -13,7 +13,7 @@ $csc = Get-ChildItem 'C:\Program Files*\Microsoft Visual Studio\*\*\MSBuild\Curr
 if (-not $csc) { throw 'C# compiler (Roslyn csc.exe) not found' }
 
 # Logic that needs no screen; the tests are compiled together with exactly these files.
-$logic = 'GestureLogic', 'TextBlocks', 'ResponseParsers', 'ColorPicker', 'OverlayLayout', 'FontStyle', 'Settings', 'Trigger', 'Languages', 'AutoPause', 'HistoryStore' |
+$logic = 'GestureLogic', 'TextBlocks', 'ResponseParsers', 'ColorPicker', 'OverlayLayout', 'FontStyle', 'Settings', 'Trigger', 'Languages', 'AutoPause', 'HistoryStore', 'PinnedLogic' |
     ForEach-Object { Join-Path $root "src\$_.cs" }
 $common = '/nologo', '/noconfig', '/nostdlib', '/utf8output', '/optimize+', '/langversion:7.3',
     "/r:$framework\mscorlib.dll", "/r:$framework\System.dll", "/r:$framework\System.Core.dll",

@@ -13,6 +13,8 @@ namespace ScreenTranslate
 
         public const string MenuCopyTranslation = "Копировать перевод";
         public const string MenuCopyOriginal = "Копировать оригинал";
+        public const string MenuPin = "Закрепить и обновлять";
+        public const string MenuUnpin = "Открепить";
         public const string MenuClose = "Закрыть";
 
         public const string SettingsTitle = "Перевод области: настройки";

@@ -52,6 +52,7 @@ namespace ScreenTranslate
         SettingsWindow settingsWindow;
         HistoryWindow historyWindow;
         ResultOverlay overlay;
+        PinnedArea pinned;
         string[] pausedApps;
         bool paused;
         int run;
@@ -277,8 +278,29 @@ namespace ScreenTranslate
             return result.Swallow;
         }
 
+        /// Keeps this translation on the screen; it then follows the text in the selected area.
+        void Pin(Rectangle selection, OverlayContent content)
+        {
+            Unpin();
+            var area = new PinnedArea(selection, settings.Pair, content);
+            area.Copied += place => toast.ShowNear(place, Texts.Copied, true);
+            area.Unpinned += () => { if (pinned == area) pinned = null; };
+            pinned = area;
+            CloseOverlay();
+        }
+
+        void Unpin()
+        {
+            if (pinned == null) return;
+            PinnedArea area = pinned;
+            pinned = null;
+            area.Dispose();
+        }
+
         async void Translate(Rectangle selection)
         {
+            // One pinned area at a time: a new selection takes its place.
+            Unpin();
             int started = run;
             toast.ShowNear(selection, Texts.Translating, false);
             OverlayContent content = null;
@@ -303,6 +325,7 @@ namespace ScreenTranslate
             Remember(content);
             overlay = new ResultOverlay(content);
             overlay.Copied += () => toast.ShowNear(content.Bounds, Texts.Copied, true);
+            overlay.PinRequested += () => Pin(selection, content);
             overlay.FormClosed += (s, e) =>
             {
                 overlay = null;
@@ -332,6 +355,7 @@ namespace ScreenTranslate
                 foreach (Icon icon in new[] { activeIcon, pausedIcon, windowIcon }) icon.Dispose();
                 menu.Dispose();
                 CloseOverlay();
+                Unpin();
                 frame.Dispose();
                 toast.Dispose();
             }

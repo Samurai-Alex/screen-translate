@@ -13,12 +13,26 @@ namespace ScreenTranslate
         public List<PlacedBlock> Blocks;
         public string Original;
         public string Translation;
+        /// The translation of each block, in the order the blocks were read.
+        public string[] Translations;
         public long OcrMs;
         public long TranslateMs;
 
+        /// An area where no text was found.
+        public static OverlayContent Empty(Rectangle bounds)
+        {
+            return new OverlayContent { Bounds = bounds, Blocks = new List<PlacedBlock>(), Original = "", Translation = "", Translations = new string[0] };
+        }
+
+        /// The same translation for a window that shows the live screen under the blocks, not a screenshot.
+        public OverlayContent WithoutBackground()
+        {
+            return new OverlayContent { Bounds = Bounds, Blocks = Blocks, Original = Original, Translation = Translation, Translations = Translations };
+        }
+
         public void Dispose()
         {
-            Background.Dispose();
+            if (Background != null) Background.Dispose();
         }
     }
 
@@ -49,15 +63,27 @@ namespace ScreenTranslate
         public static void Draw(Graphics g, OverlayContent content)
         {
             g.DrawImageUnscaled(content.Background, 0, 0);
+            DrawBlocks(g, content.Blocks);
+            DrawFrame(g, content.Bounds.Size);
+        }
+
+        public static void DrawFrame(Graphics g, Size size)
+        {
+            using (var pen = new Pen(Theme.Accent))
+                g.DrawRectangle(pen, 0, 0, size.Width - 1, size.Height - 1);
+        }
+
+        public static void DrawBlocks(Graphics g, List<PlacedBlock> blocks)
+        {
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
             // All fills first, so a block that grew never paints over its neighbour's text.
-            foreach (var block in content.Blocks)
+            foreach (var block in blocks)
             {
                 FillRounded(g, block.Source.Colors.Background, block.SourceBox);
                 FillRounded(g, block.Source.Colors.Background, block.Rect);
             }
-            foreach (var block in content.Blocks)
+            foreach (var block in blocks)
             {
                 using (var font = CreateFont(block.Source, block.FontPx))
                 using (var brush = new SolidBrush(block.Source.Colors.Foreground))
@@ -66,8 +92,6 @@ namespace ScreenTranslate
                     g.DrawString(block.Text, font, brush, area, Format);
                 }
             }
-            using (var pen = new Pen(Theme.Accent))
-                g.DrawRectangle(pen, 0, 0, content.Bounds.Width - 1, content.Bounds.Height - 1);
         }
 
         /// The nearest system font to the original: bold when it was bold, monospaced when it was.
