@@ -12,7 +12,6 @@ namespace ScreenTranslate
         public Rectangle Bounds;
         public Bitmap Background;
         public List<PlacedBlock> Blocks;
-        public BlockColors[] Colors;
         public string Original;
         public string Translation;
         public long OcrMs;
@@ -35,14 +34,14 @@ namespace ScreenTranslate
         static readonly Bitmap MeasureSurface = new Bitmap(1, 1);
         static readonly Graphics MeasureGraphics = Graphics.FromImage(MeasureSurface);
 
-        public static SizeF Measure(string text, float fontPx, float maxWidth)
+        public static SizeF Measure(LayoutInput block, float fontPx, float maxWidth)
         {
-            using (var font = CreateFont(fontPx))
+            using (var font = CreateFont(block, fontPx))
             {
                 lock (MeasureGraphics)
                 {
                     MeasureGraphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                    SizeF size = MeasureGraphics.MeasureString(text, font, new SizeF(maxWidth, UnlimitedHeight), Format);
+                    SizeF size = MeasureGraphics.MeasureString(block.Text, font, new SizeF(maxWidth, UnlimitedHeight), Format);
                     return new SizeF((float)Math.Ceiling(size.Width), (float)Math.Ceiling(size.Height));
                 }
             }
@@ -57,7 +56,7 @@ namespace ScreenTranslate
             // All fills first, so a block that grew never paints over its neighbour's text.
             foreach (var block in content.Blocks)
             {
-                using (var brush = new SolidBrush(content.Colors[block.SourceIndex].Background))
+                using (var brush = new SolidBrush(block.Source.Colors.Background))
                 {
                     FillRounded(g, brush, block.SourceBox);
                     FillRounded(g, brush, block.Rect);
@@ -65,8 +64,8 @@ namespace ScreenTranslate
             }
             foreach (var block in content.Blocks)
             {
-                using (var font = CreateFont(block.FontPx))
-                using (var brush = new SolidBrush(content.Colors[block.SourceIndex].Foreground))
+                using (var font = CreateFont(block.Source, block.FontPx))
+                using (var brush = new SolidBrush(block.Source.Colors.Foreground))
                 {
                     var area = new RectangleF(block.Rect.X, block.Rect.Y, block.Rect.Width + MeasureSlackPx, block.Rect.Height + MeasureSlackPx);
                     g.DrawString(block.Text, font, brush, area, Format);
@@ -76,9 +75,11 @@ namespace ScreenTranslate
                 g.DrawRectangle(pen, 0, 0, content.Bounds.Width - 1, content.Bounds.Height - 1);
         }
 
-        static Font CreateFont(float fontPx)
+        /// The nearest system font to the original: bold when it was bold, monospaced when it was.
+        static Font CreateFont(LayoutInput block, float fontPx)
         {
-            return new Font(Theme.FontName, fontPx, GraphicsUnit.Pixel);
+            return new Font(block.Monospace ? Theme.MonospaceFontName : Theme.FontName, fontPx,
+                block.Bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
         }
 
         static void FillRounded(Graphics g, Brush brush, RectangleF rect)

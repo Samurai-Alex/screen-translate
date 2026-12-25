@@ -14,8 +14,9 @@ namespace ScreenTranslate
     static class OcrReader
     {
         const string LanguagePrefix = "en";
-        // Small interface text is recognised much better when enlarged first.
-        const int Upscale = 2;
+        // The screenshot is read at its own size and enlarged: measured on real screens, labels inside
+        // bordered buttons are found only at the original size, and some small text only when enlarged.
+        static readonly int[] Scales = { 1, 2 };
         // The engine misses text that touches the image edge.
         const int MarginPx = 16;
 
@@ -41,29 +42,26 @@ namespace ScreenTranslate
             OcrEngine ocr = Engine;
             if (ocr == null) throw new PipelineException(Texts.NoOcrLanguage);
 
-            int scale = Upscale;
             int longest = Math.Max(capture.Width, capture.Height);
-            while (scale > 1 && longest * scale + 2 * MarginPx > OcrEngine.MaxImageDimension) scale--;
-            if (longest * scale + 2 * MarginPx > OcrEngine.MaxImageDimension) throw new PipelineException(Texts.AreaTooLarge);
+            var passes = new List<List<OcrLine>>();
+            foreach (int scale in Scales.Where(s => longest * s + 2 * MarginPx <= OcrEngine.MaxImageDimension))
+                passes.Add(await ReadAtScaleAsync(ocr, capture, scale));
+            if (passes.Count == 0) throw new PipelineException(Texts.AreaTooLarge);
+            return passes.Aggregate(TextBlocks.MergePasses);
+        }
 
+        static async Task<List<OcrLine>> ReadAtScaleAsync(OcrEngine ocr, Bitmap capture, int scale)
+        {
             using (SoftwareBitmap image = await Task.Run(() => Prepare(capture, scale)))
             {
                 OcrResult result = await ocr.RecognizeAsync(image);
-                var lines = new List<OcrLine>();
-                foreach (var line in result.Lines)
+                return TextBlocks.Lines(result.Lines.Select(line => line.Words.Select(word =>
                 {
-                    RectangleF box = RectangleF.Empty;
-                    foreach (var word in line.Words)
-                    {
-                        var r = word.BoundingRect;
-                        var wordBox = new RectangleF(
-                            ((float)r.X - MarginPx) / scale, ((float)r.Y - MarginPx) / scale,
-                            (float)r.Width / scale, (float)r.Height / scale);
-                        box = box.IsEmpty ? wordBox : RectangleF.Union(box, wordBox);
-                    }
-                    lines.Add(new OcrLine(line.Text, box));
-                }
-                return lines;
+                    var r = word.BoundingRect;
+                    return new OcrWord(word.Text, new RectangleF(
+                        ((float)r.X - MarginPx) / scale, ((float)r.Y - MarginPx) / scale,
+                        (float)r.Width / scale, (float)r.Height / scale));
+                }).ToList()));
             }
         }
 

@@ -217,7 +217,13 @@ namespace ScreenTranslate
             toast.HideNow();
             overlay = new ResultOverlay(content);
             overlay.Copied += () => toast.ShowNear(content.Bounds, Texts.Copied, true);
-            overlay.FormClosed += (s, e) => overlay = null;
+            overlay.FormClosed += (s, e) =>
+            {
+                overlay = null;
+                // The pixel buffers of a capture are large and the app then idles for hours: free them now, not at the next
+                // collection. Posted, because the window is disposed only after this event.
+                ui.Post(_ => GC.Collect(), null);
+            };
             overlay.Show();
         }
 

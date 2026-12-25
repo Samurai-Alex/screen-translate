@@ -16,6 +16,8 @@ namespace ScreenTranslate
     /// Selected area -> screenshot -> recognised text -> translation -> ready-to-draw overlay.
     static class Pipeline
     {
+        const int ColourMarginPx = ColorPicker.RingPx + 1;
+
         public static async Task<OverlayContent> RunAsync(Rectangle selection)
         {
             using (Bitmap capture = ScreenCapture.Grab(selection))
@@ -24,6 +26,7 @@ namespace ScreenTranslate
                 var blocks = TextBlocks.Group(await OcrReader.ReadAsync(capture));
                 long ocrMs = clock.ElapsedMilliseconds;
                 if (blocks.Count == 0) throw new PipelineException(Texts.NoText);
+                TextBlocks.UnifyFontSizes(blocks);
 
                 clock.Restart();
                 string[] translated = await Translator.TranslateAsync(blocks.Select(b => b.Text).ToList());
@@ -33,7 +36,7 @@ namespace ScreenTranslate
                 float dpiScale = Native.DpiScaleAt(selection.Location);
                 float roomToTheRight = screen.Right - selection.Left;
                 float width = Math.Max(selection.Width, Math.Min(OverlayLayout.MinWidthPx * dpiScale, roomToTheRight));
-                var inputs = blocks.Select((b, i) => new LayoutInput { Text = translated[i], Box = b.Box, LineHeight = b.LineHeight }).ToList();
+                var inputs = blocks.Select((b, i) => Describe(capture, b, translated[i])).ToList();
                 LayoutResult layout = OverlayLayout.Arrange(width, selection.Height, inputs, OverlayRenderer.Measure, dpiScale);
 
                 var bounds = new Rectangle(selection.Location, Size.Ceiling(layout.Size));
@@ -50,13 +53,32 @@ namespace ScreenTranslate
                     Bounds = bounds,
                     Background = background,
                     Blocks = layout.Blocks,
-                    Colors = blocks.Select(b => ColorPicker.Pick(ScreenCapture.ReadPixels(capture, Rectangle.Round(b.Box)))).ToArray(),
                     Original = string.Join(Environment.NewLine, blocks.Select(b => b.Text)),
                     Translation = string.Join(Environment.NewLine, translated),
                     OcrMs = ocrMs,
                     TranslateMs = translateMs,
                 };
             }
+        }
+
+        /// What the layout and the drawing need to know about one block: its place, size, colours and font style.
+        static LayoutInput Describe(Bitmap capture, TextBlock block, string translation)
+        {
+            Rectangle area = Rectangle.Round(block.Box);
+            area.Inflate(ColourMarginPx, ColourMarginPx);
+            area.Intersect(new Rectangle(Point.Empty, capture.Size));
+            int[] pixels = ScreenCapture.ReadPixels(capture, area);
+            BlockColors colors = ColorPicker.Pick(pixels, area.Width);
+            return new LayoutInput
+            {
+                Text = translation,
+                Box = block.Box,
+                FontPx = block.FontPx,
+                Wrapped = block.Wrapped,
+                Colors = colors,
+                Bold = FontStyleDetector.IsBold(pixels, area.Width, colors, block.FontPx),
+                Monospace = block.Monospace,
+            };
         }
     }
 }

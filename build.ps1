@@ -1,4 +1,4 @@
-﻿# Builds bin\ScreenTranslate.exe and runs the logic tests.
+# Builds bin\ScreenTranslate.exe and runs the logic tests.
 # Needs the C# compiler of Visual Studio Build Tools and the Windows SDK metadata.
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -13,7 +13,7 @@ $csc = Get-ChildItem 'C:\Program Files*\Microsoft Visual Studio\*\*\MSBuild\Curr
 if (-not $csc) { throw 'C# compiler (Roslyn csc.exe) not found' }
 
 # Logic that needs no screen; the tests are compiled together with exactly these files.
-$logic = 'GestureLogic', 'TextBlocks', 'ResponseParsers', 'ColorPicker', 'OverlayLayout', 'Settings' |
+$logic = 'GestureLogic', 'TextBlocks', 'ResponseParsers', 'ColorPicker', 'OverlayLayout', 'FontStyle', 'Settings' |
     ForEach-Object { Join-Path $root "src\$_.cs" }
 $common = '/nologo', '/noconfig', '/nostdlib', '/utf8output', '/optimize+', '/langversion:7.3',
     "/r:$framework\mscorlib.dll", "/r:$framework\System.dll", "/r:$framework\System.Core.dll",

@@ -91,6 +91,9 @@ namespace ScreenTranslate
         public static extern uint SendInput(uint count, INPUT[] inputs, int size);
 
         [DllImport("user32.dll")]
+        public static extern bool GetCursorPos(out POINT point);
+
+        [DllImport("user32.dll")]
         public static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
 
         [DllImport("user32.dll")]

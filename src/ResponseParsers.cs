@@ -9,6 +9,13 @@ namespace ScreenTranslate
     public static class ResponseParsers
     {
         const int HttpOk = 200;
+        const string ZeroWidthSpace = "\u200B";
+
+        /// Google puts invisible spaces into some answers; they get in the way after copying.
+        static string Tidy(string text)
+        {
+            return text.Replace(ZeroWidthSpace, "").Trim();
+        }
 
         static object Read(string json)
         {
@@ -28,6 +35,7 @@ namespace ScreenTranslate
                 var pair = items[i] as object[];
                 result[i] = (pair != null && pair.Length > 0 ? pair[0] : items[i]) as string;
                 if (result[i] == null) throw new FormatException("batch entry is not text");
+                result[i] = Tidy(result[i]);
             }
             return result;
         }
@@ -45,7 +53,7 @@ namespace ScreenTranslate
                 if (parts != null && parts.Length > 0 && parts[0] is string) text.Append((string)parts[0]);
             }
             if (text.Length == 0) throw new FormatException("single answer has no text");
-            return text.ToString();
+            return Tidy(text.ToString());
         }
 
         /// {"responseData": {"translatedText": "..."}, "responseStatus": 200}
@@ -61,7 +69,7 @@ namespace ScreenTranslate
             var fields = data as Dictionary<string, object>;
             if (fields == null || !fields.TryGetValue("translatedText", out text) || !(text is string))
                 throw new FormatException("MyMemory answer has no text");
-            return (string)text;
+            return Tidy((string)text);
         }
     }
 }

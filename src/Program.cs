@@ -65,6 +65,7 @@ namespace ScreenTranslate
                     report.AppendLine("ocr ms: " + content.OcrMs + ", translate ms: " + content.TranslateMs);
                     report.AppendLine("--- original").AppendLine(content.Original);
                     report.AppendLine("--- translation").AppendLine(content.Translation);
+                    report.AppendLine("--- font: " + string.Join(", ", content.Blocks.Select(b => (b.Source.Bold ? "bold" : "regular") + (b.Source.Monospace ? " mono" : ""))));
                 }
             }
             catch (PipelineException e)

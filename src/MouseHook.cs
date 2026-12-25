@@ -37,9 +37,19 @@ namespace ScreenTranslate
                 var data = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
                 bool ownReplay = (data.Flags & Native.LLMHF_INJECTED) != 0 && data.ExtraInfo == ReplayMarker;
                 MouseEventKind? kind = ownReplay ? null : Classify((int)wParam, data.MouseData);
-                if (kind.HasValue && handler(kind.Value, new Point(data.Point.X, data.Point.Y))) return (IntPtr)1;
+                if (kind.HasValue && handler(kind.Value, CursorPosition())) return (IntPtr)1;
             }
             return Native.CallNextHookEx(hook, code, wParam, lParam);
+        }
+
+        /// The real cursor position. The position inside the hook data is not used: for moves sent by
+        /// other programs (tablet and remote-control drivers, mouse utilities) it was seen to be wrong.
+        /// During a move this is the place just before it, which is close enough; for a button it is exact.
+        static Point CursorPosition()
+        {
+            Native.POINT point;
+            Native.GetCursorPos(out point);
+            return new Point(point.X, point.Y);
         }
 
         MouseEventKind? Classify(int message, uint mouseData)

@@ -7,6 +7,7 @@ namespace ScreenTranslate
     static class Theme
     {
         public const string FontName = "Segoe UI";
+        public const string MonospaceFontName = "Consolas";
         public const float MenuFontPt = 9.5f;
 
         public static readonly Color Surface = Color.FromArgb(46, 43, 40);

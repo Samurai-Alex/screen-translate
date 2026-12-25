@@ -9,12 +9,18 @@ namespace ScreenTranslate
     {
         public string Text;
         public RectangleF Box;
-        public float LineHeight;
+        public float FontPx;
+        /// The original took several lines, so the translation wraps inside the same width.
+        public bool Wrapped;
+        public BlockColors Colors;
+        public bool Bold;
+        public bool Monospace;
     }
 
     public sealed class PlacedBlock
     {
         public int SourceIndex;
+        public LayoutInput Source;
         public string Text;
         public RectangleF Rect;
         public RectangleF SourceBox;
@@ -27,63 +33,84 @@ namespace ScreenTranslate
         public SizeF Size;
     }
 
-    public delegate SizeF MeasureText(string text, float fontPx, float maxWidth);
+    /// The size of the block's text in its own font (bold, monospaced) at the given size and wrap width.
+    public delegate SizeF MeasureText(LayoutInput block, float fontPx, float maxWidth);
 
-    /// Places each translated block over its original: same place and size when it fits,
-    /// a smaller font when it does not, and further growth downwards at the minimum font.
+    /// Places each translated block over its original. Russian is usually longer, so a block first
+    /// gets a slightly smaller font; if that is not enough, a label moves its right-hand neighbours
+    /// and a paragraph grows downwards and moves what is below it.
     public static class OverlayLayout
     {
-        public const float MinFontPx = 12f;
+        public const float MinFontPx = 11f;
         public const float MaxFontPx = 48f;
         public const float MinWidthPx = 180f;
-        public const float FontPerLineHeight = 1.0f;
+        public const float MaxShrink = 0.8f;
 
         const float FontShrinkStep = 0.92f;
-        // A drawn line is taller than the recognised letters, and Russian runs a little longer.
-        const float HeightTolerance = 1.6f;
+        // The text may be taller than the box of the original letters by less than one more line.
+        const float HeightSlackPerFont = 0.9f;
         const float BlockGapPx = 4f;
 
         public static LayoutResult Arrange(float width, float height, IReadOnlyList<LayoutInput> blocks, MeasureText measure, float dpiScale)
         {
-            float minFont = MinFontPx * dpiScale, maxFont = MaxFontPx * dpiScale, gap = BlockGapPx * dpiScale;
-            var placed = new List<PlacedBlock>();
-            float right = width, bottom = height;
+            float gap = BlockGapPx * dpiScale;
+            var placed = blocks.Select((block, index) => Fit(block, index, blocks, width, gap, measure, dpiScale)).ToList();
 
-            foreach (int index in Enumerable.Range(0, blocks.Count).OrderBy(i => blocks[i].Box.Top))
+            foreach (var block in placed.OrderBy(b => b.SourceBox.Left))
             {
-                var block = blocks[index];
-                RectangleF box = block.Box;
-                float x = Math.Max(0, box.Left);
-                float rightLimit = width;
-                foreach (var other in blocks)
-                {
-                    bool sameRow = other.Box.Top < box.Bottom && other.Box.Bottom > box.Top;
-                    if (other != block && sameRow && other.Box.Left >= box.Right)
-                        rightLimit = Math.Min(rightLimit, other.Box.Left - gap);
-                }
-                float available = Math.Max(rightLimit - x, box.Width);
-
-                float font = Math.Min(maxFont, Math.Max(minFont, block.LineHeight * FontPerLineHeight));
-                SizeF size = measure(block.Text, font, available);
-                while (size.Height > box.Height * HeightTolerance && font > minFont)
-                {
-                    font = Math.Max(minFont, font * FontShrinkStep);
-                    size = measure(block.Text, font, available);
-                }
-
-                float y = Math.Max(0, box.Top + (box.Height - size.Height) / 2);
-                foreach (var above in placed)
-                {
-                    bool sameColumn = above.Rect.Left < x + size.Width && above.Rect.Right > x;
-                    if (sameColumn && above.Rect.Bottom + gap > y) y = above.Rect.Bottom + gap;
-                }
-
-                var rect = new RectangleF(x, y, size.Width, size.Height);
-                placed.Add(new PlacedBlock { SourceIndex = index, Text = block.Text, Rect = rect, SourceBox = box, FontPx = font });
-                right = Math.Max(right, rect.Right);
-                bottom = Math.Max(bottom, rect.Bottom);
+                foreach (var left in placed.Where(o => o.SourceBox.Left < block.SourceBox.Left && SameRow(o.SourceBox, block.SourceBox)))
+                    if (left.Rect.Right + gap > block.Rect.Left) block.Rect.X = left.Rect.Right + gap;
             }
-            return new LayoutResult { Blocks = placed, Size = new SizeF(right, bottom) };
+            foreach (var block in placed.OrderBy(b => b.SourceBox.Top))
+            {
+                foreach (var above in placed.Where(o => o.SourceBox.Top < block.SourceBox.Top && !SameRow(o.SourceBox, block.SourceBox)))
+                {
+                    bool sameColumn = above.Rect.Left < block.Rect.Right && above.Rect.Right > block.Rect.Left;
+                    if (sameColumn && above.Rect.Bottom + gap > block.Rect.Top) block.Rect.Y = above.Rect.Bottom + gap;
+                }
+            }
+
+            return new LayoutResult
+            {
+                Blocks = placed.OrderBy(b => b.SourceBox.Top).ToList(),
+                Size = new SizeF(Math.Max(width, placed.Max(b => b.Rect.Right)), Math.Max(height, placed.Max(b => b.Rect.Bottom))),
+            };
+        }
+
+        static PlacedBlock Fit(LayoutInput block, int index, IReadOnlyList<LayoutInput> all, float width, float gap, MeasureText measure, float dpiScale)
+        {
+            RectangleF box = block.Box;
+            float x = Math.Max(0, box.Left);
+            float toEdge = Math.Max(width - x, box.Width);
+            float toNeighbour = toEdge;
+            foreach (var other in all.Where(o => o != block && SameRow(o.Box, box) && o.Box.Left >= box.Right))
+                toNeighbour = Math.Min(toNeighbour, Math.Max(other.Box.Left - gap - x, box.Width));
+            float room = block.Wrapped ? box.Width : toNeighbour;
+
+            float minFont = MinFontPx * dpiScale;
+            float font = Math.Min(MaxFontPx * dpiScale, Math.Max(minFont, block.FontPx));
+            float smallest = Math.Max(minFont, font * MaxShrink);
+            SizeF size = measure(block, font, room);
+            while (TooTall(size, box, font) && font > smallest)
+            {
+                font = Math.Max(smallest, font * FontShrinkStep);
+                size = measure(block, font, room);
+            }
+            // A label that still does not fit runs on to the window edge and moves its neighbours.
+            if (!block.Wrapped && TooTall(size, box, font)) size = measure(block, font, toEdge);
+
+            float y = Math.Max(0, box.Top + (box.Height - size.Height) / 2);
+            return new PlacedBlock { SourceIndex = index, Source = block, Text = block.Text, Rect = new RectangleF(new PointF(x, y), size), SourceBox = box, FontPx = font };
+        }
+
+        static bool TooTall(SizeF size, RectangleF box, float font)
+        {
+            return size.Height > box.Height + font * HeightSlackPerFont;
+        }
+
+        static bool SameRow(RectangleF a, RectangleF b)
+        {
+            return a.Top < b.Bottom && a.Bottom > b.Top;
         }
     }
 }

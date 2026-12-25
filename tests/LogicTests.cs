@@ -78,7 +78,55 @@ namespace ScreenTranslate.Tests
     {
         static OcrLine Line(string text, float x, float y, float w, float h)
         {
-            return new OcrLine(text, new RectangleF(x, y, w, h));
+            return new OcrLine(text, new RectangleF(x, y, w, h), h);
+        }
+
+        static OcrWord Word(string text, float x, float y, float w, float h)
+        {
+            return new OcrWord(text, new RectangleF(x, y, w, h));
+        }
+
+        public static void LabelsInOneRowAreSplitAtWideGaps()
+        {
+            var lines = TextBlocks.Lines(new[]
+            {
+                new[] { Word("File", 10, 10, 22, 10), Word("Edit", 50, 10, 22, 10), Word("View", 90, 10, 26, 10) },
+            });
+            Check.Equal(3, lines.Count);
+            Check.Equal("Edit", lines[1].Text);
+            Check.Equal(3, TextBlocks.Group(lines).Count, "blocks");
+        }
+
+        public static void WordsOfOnePhraseStayTogether()
+        {
+            var lines = TextBlocks.Lines(new[]
+            {
+                new[] { Word("Save", 10, 10, 26, 10), Word("changes", 40, 10, 44, 10) },
+            });
+            Check.Equal(1, lines.Count);
+            Check.Equal("Save changes", lines[0].Text);
+            Check.Equal(new RectangleF(10, 10, 74, 10), lines[0].Box);
+        }
+
+        public static void FontSizeDoesNotDependOnLettersBelowTheLine()
+        {
+            const float fontPx = 12f;
+            float withTail = TextBlocks.EstimateFontPx("Advanced settings", fontPx * 0.92f);
+            float withoutTail = TextBlocks.EstimateFontPx("Hardware acceleration", fontPx * 0.72f);
+            float lowOnly = TextBlocks.EstimateFontPx("see more", fontPx * 0.5f);
+            Check.True(Math.Abs(withTail - fontPx) < 0.01f, "with descenders: " + withTail);
+            Check.True(Math.Abs(withoutTail - fontPx) < 0.01f, "without descenders: " + withoutTail);
+            Check.True(Math.Abs(lowOnly - fontPx) < 0.01f, "small letters only: " + lowOnly);
+        }
+
+        public static void SecondReadingAddsOnlyNewLines()
+        {
+            var first = new[] { Line("Open recent files", 10, 10, 100, 12) };
+            var second = new[] { Line("Open recent flles", 11, 11, 99, 11), Line("Cancel", 300, 10, 40, 12) };
+            var merged = TextBlocks.MergePasses(first, second);
+            Check.Equal(2, merged.Count);
+            Check.Equal("Open recent files", merged[0].Text);
+            Check.Equal("Cancel", merged[1].Text);
         }
 
         public static void MenuItemsStaySeparate()
@@ -103,7 +151,49 @@ namespace ScreenTranslate.Tests
             Check.Equal(1, blocks.Count);
             Check.Equal("The quick brown fox jumps over the lazy dog and keeps running.", blocks[0].Text);
             Check.Equal(new RectangleF(10, 10, 300, 34), blocks[0].Box);
-            Check.Equal(14f, blocks[0].LineHeight);
+            Check.Equal(14f, blocks[0].FontPx);
+        }
+
+        public static void ParagraphSurvivesALabelBesideIt()
+        {
+            var blocks = TextBlocks.Group(new[]
+            {
+                Line("The quick brown fox jumps over", 10, 10, 300, 14),
+                Line("Cancel", 500, 10, 50, 14),
+                Line("the lazy dog and keeps running.", 10, 30, 290, 14),
+            });
+            Check.Equal(2, blocks.Count);
+            Check.Equal("The quick brown fox jumps over the lazy dog and keeps running.", blocks[0].Text);
+        }
+
+        public static void NearlyEqualFontSizesBecomeEqual()
+        {
+            var blocks = new List<TextBlock>
+            {
+                new TextBlock { Text = "a", FontPx = 11.4f },
+                new TextBlock { Text = "b", FontPx = 15f },
+                new TextBlock { Text = "c", FontPx = 12.6f },
+                new TextBlock { Text = "d", FontPx = 12f },
+                new TextBlock { Text = "e", FontPx = 34f },
+            };
+            TextBlocks.UnifyFontSizes(blocks);
+            Check.Equal(12f, blocks[0].FontPx);
+            Check.Equal(12f, blocks[2].FontPx);
+            Check.Equal(12f, blocks[3].FontPx);
+            Check.Equal(15f, blocks[1].FontPx);
+            Check.Equal(34f, blocks[4].FontPx);
+        }
+
+        public static void MergedBlockKnowsItWasWrapped()
+        {
+            var blocks = TextBlocks.Group(new[]
+            {
+                Line("The quick brown fox jumps over", 10, 10, 300, 14),
+                Line("the lazy dog and keeps running.", 10, 30, 290, 14),
+                Line("Cancel", 10, 90, 50, 14),
+            });
+            Check.True(blocks[0].Wrapped, "paragraph");
+            Check.True(!blocks[1].Wrapped, "single label");
         }
 
         public static void LongLineContinuesIntoCapitalisedLine()
@@ -183,6 +273,12 @@ namespace ScreenTranslate.Tests
             Check.Equal("Файл", result[0]);
         }
 
+        public static void InvisibleSpacesAreRemoved()
+        {
+            var result = ResponseParsers.ParseGoogleBatch("[\"не исчезнет, \u200b\u200bперезагрузите \"]", 1);
+            Check.Equal("не исчезнет, перезагрузите", result[0]);
+        }
+
         public static void GoogleBatchRejectsWrongCount()
         {
             Check.Throws(() => ResponseParsers.ParseGoogleBatch("[\"Файл\"]", 2), "count mismatch");
@@ -217,12 +313,22 @@ namespace ScreenTranslate.Tests
 
     public static class ColorPickerTests
     {
-        static int[] Pixels(params KeyValuePair<Color, int>[] parts)
+        const int Width = 40;
+        const int Height = 20;
+        const int InnerLeft = 5;
+        const int InnerTop = 5;
+        const int InnerWidth = 30;
+
+        /// A background with "letters" inside: the given counts of pixels in the given colours.
+        static int[] Picture(Func<int, Color> background, params KeyValuePair<Color, int>[] letters)
         {
-            var list = new List<int>();
-            foreach (var part in parts)
-                for (int i = 0; i < part.Value; i++) list.Add(part.Key.ToArgb());
-            return list.ToArray();
+            var pixels = new int[Width * Height];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = background(i).ToArgb();
+            int n = 0;
+            foreach (var part in letters)
+                for (int i = 0; i < part.Value; i++, n++)
+                    pixels[(InnerTop + n / InnerWidth) * Width + InnerLeft + n % InnerWidth] = part.Key.ToArgb();
+            return pixels;
         }
 
         static KeyValuePair<Color, int> Of(Color c, int count)
@@ -232,7 +338,7 @@ namespace ScreenTranslate.Tests
 
         public static void DarkTextOnLightBackground()
         {
-            var colors = ColorPicker.Pick(Pixels(Of(Color.White, 800), Of(Color.FromArgb(128, 128, 128), 50), Of(Color.Black, 150)));
+            var colors = ColorPicker.Pick(Picture(i => Color.White, Of(Color.Black, 150), Of(Color.FromArgb(128, 128, 128), 50)), Width);
             Check.Equal(Color.White.ToArgb(), colors.Background.ToArgb());
             Check.Equal(Color.Black.ToArgb(), colors.Foreground.ToArgb());
         }
@@ -241,29 +347,51 @@ namespace ScreenTranslate.Tests
         {
             var dark = Color.FromArgb(32, 32, 32);
             var light = Color.FromArgb(224, 224, 224);
-            var colors = ColorPicker.Pick(Pixels(Of(dark, 900), Of(light, 100)));
+            var colors = ColorPicker.Pick(Picture(i => dark, Of(light, 100)), Width);
             Check.Equal(dark.ToArgb(), colors.Background.ToArgb());
             Check.Equal(light.ToArgb(), colors.Foreground.ToArgb());
         }
 
+        public static void ColouredEdgesOfSmoothedLettersDoNotTintTheText()
+        {
+            var colors = ColorPicker.Pick(Picture(i => Color.White,
+                Of(Color.FromArgb(150, 30, 30), 40), Of(Color.FromArgb(30, 30, 150), 40), Of(Color.Black, 20)), Width);
+            Check.Equal(Color.Black.ToArgb(), colors.Foreground.ToArgb());
+        }
+
+        public static void ShadowUnderLightTextIsNotTheTextColour()
+        {
+            var mid = Color.FromArgb(120, 110, 90);
+            var colors = ColorPicker.Pick(Picture(i => mid, Of(Color.White, 200), Of(Color.Black, 60)), Width);
+            Check.Equal(Color.White.ToArgb(), colors.Foreground.ToArgb());
+        }
+
+        public static void WhiteTextOnAPictureIsNotTakenForBackground()
+        {
+            Func<int, Color> photo = i => Color.FromArgb(100 + i * 7 % 100, 60 + i * 13 % 80, 40 + i * 5 % 60);
+            var colors = ColorPicker.Pick(Picture(photo, Of(Color.White, 250)), Width);
+            Check.Equal(Color.White.ToArgb(), colors.Foreground.ToArgb());
+            Check.True(ColorPicker.Contrast(colors.Background, colors.Foreground) >= ColorPicker.MinContrast, "readable on the picture");
+        }
+
         public static void UniformAreaGetsReadableFallback()
         {
-            var colors = ColorPicker.Pick(Pixels(Of(Color.White, 100)));
+            var colors = ColorPicker.Pick(Picture(i => Color.White), Width);
             Check.True(ColorPicker.Contrast(colors.Background, colors.Foreground) >= ColorPicker.MinContrast, "fallback contrast on white");
-            colors = ColorPicker.Pick(Pixels(Of(Color.Black, 100)));
+            colors = ColorPicker.Pick(Picture(i => Color.Black), Width);
             Check.True(ColorPicker.Contrast(colors.Background, colors.Foreground) >= ColorPicker.MinContrast, "fallback contrast on black");
         }
 
         public static void RareSpeckIsNotTextColour()
         {
-            var colors = ColorPicker.Pick(Pixels(Of(Color.White, 995), Of(Color.Black, 2), Of(Color.FromArgb(200, 200, 200), 3)));
+            var colors = ColorPicker.Pick(Picture(i => Color.White, Of(Color.Black, 2)), Width);
             Check.True(colors.Foreground.ToArgb() != Color.Black.ToArgb(), "two stray pixels are not the text colour");
             Check.True(ColorPicker.Contrast(colors.Background, colors.Foreground) >= ColorPicker.MinContrast, "still readable");
         }
 
         public static void EmptyAreaDoesNotThrow()
         {
-            var colors = ColorPicker.Pick(new int[0]);
+            var colors = ColorPicker.Pick(new int[0], 0);
             Check.True(ColorPicker.Contrast(colors.Background, colors.Foreground) >= ColorPicker.MinContrast, "defaults readable");
         }
     }
@@ -273,34 +401,34 @@ namespace ScreenTranslate.Tests
         const float CharWidthPerFont = 0.5f;
         const float LineSpacingPerFont = 1.2f;
 
-        static SizeF Measure(string text, float fontPx, float maxWidth)
+        static SizeF Measure(LayoutInput block, float fontPx, float maxWidth)
         {
-            float total = text.Length * fontPx * CharWidthPerFont;
+            float total = block.Text.Length * fontPx * CharWidthPerFont;
             int lines = Math.Max(1, (int)Math.Ceiling(total / maxWidth));
             return new SizeF(Math.Min(total, maxWidth), lines * fontPx * LineSpacingPerFont);
         }
 
-        static LayoutInput Block(string text, float x, float y, float w, float h, float lineHeight)
+        static LayoutInput Block(string text, float x, float y, float w, float h, float fontPx)
         {
-            return new LayoutInput { Text = text, Box = new RectangleF(x, y, w, h), LineHeight = lineHeight };
+            return new LayoutInput { Text = text, Box = new RectangleF(x, y, w, h), FontPx = fontPx };
         }
 
         public static void ShortTextKeepsPlaceAndSize()
         {
             var result = OverlayLayout.Arrange(300, 100, new[] { Block("Сохранить", 10, 20, 100, 20, 20) }, Measure, 1f);
             var placed = result.Blocks[0];
-            Check.Equal(20f * OverlayLayout.FontPerLineHeight, placed.FontPx);
+            Check.Equal(20f, placed.FontPx);
             Check.Equal(10f, placed.Rect.Left);
             float boxCentre = 20 + 20 / 2f;
             Check.True(Math.Abs(placed.Rect.Top + placed.Rect.Height / 2 - boxCentre) < 0.01f, "centred on the original line");
             Check.Equal(new SizeF(300, 100), result.Size);
         }
 
-        public static void LongTextShrinksToMinimumFontAndGrowsDown()
+        public static void LongTextShrinksOnlyALittleAndGrowsDown()
         {
             var result = OverlayLayout.Arrange(200, 30, new[] { Block(new string('я', 200), 0, 0, 200, 14, 14) }, Measure, 1f);
             var placed = result.Blocks[0];
-            Check.Equal(OverlayLayout.MinFontPx, placed.FontPx);
+            Check.Equal(14f * OverlayLayout.MaxShrink, placed.FontPx);
             Check.True(placed.Rect.Height > 14, "text grew below the original box");
             Check.True(result.Size.Height >= placed.Rect.Bottom, "window covers the text");
         }
@@ -322,14 +450,38 @@ namespace ScreenTranslate.Tests
             Check.Equal(1, result.Blocks[1].SourceIndex);
         }
 
-        public static void NeighbourOnTheSameRowLimitsWidth()
+        public static void LabelShrinksALittleToStayBeforeItsNeighbour()
         {
             var result = OverlayLayout.Arrange(400, 30, new[]
             {
-                Block(new string('я', 60), 0, 0, 50, 14, 14),
+                Block(new string('я', 22), 0, 0, 50, 14, 14),
                 Block("Да", 150, 0, 30, 14, 14),
             }, Measure, 1f);
-            Check.True(result.Blocks[0].Rect.Right <= 150, "first block stops before its neighbour");
+            Check.True(result.Blocks[0].FontPx < 14f, "font reduced");
+            Check.True(result.Blocks[0].Rect.Right <= 150, "first label ends before its neighbour");
+            Check.Equal(150f, result.Blocks[1].Rect.Left, "neighbour stays in place");
+        }
+
+        public static void LabelThatCannotFitPushesItsNeighbourRight()
+        {
+            var result = OverlayLayout.Arrange(400, 30, new[]
+            {
+                Block("Да", 150, 0, 30, 14, 14),
+                Block(new string('я', 60), 0, 0, 50, 14, 14),
+            }, Measure, 1f);
+            PlacedBlock longLabel = result.Blocks.Find(b => b.SourceIndex == 1);
+            PlacedBlock neighbour = result.Blocks.Find(b => b.SourceIndex == 0);
+            Check.Equal(14f * OverlayLayout.MaxShrink * LineSpacingPerFont, longLabel.Rect.Height, "stays on one line");
+            Check.True(neighbour.Rect.Left >= longLabel.Rect.Right, "neighbour moved to the right of it");
+            Check.True(result.Size.Width >= neighbour.Rect.Right, "window covers the moved label");
+        }
+
+        public static void ParagraphKeepsItsOriginalWidth()
+        {
+            var paragraph = Block(new string('я', 100), 10, 10, 200, 60, 14);
+            paragraph.Wrapped = true;
+            var result = OverlayLayout.Arrange(600, 100, new[] { paragraph }, Measure, 1f);
+            Check.True(result.Blocks[0].Rect.Width <= 200, "not wider than the original paragraph");
         }
 
         public static void BlocksAreOrderedTopToBottom()
