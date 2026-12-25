@@ -1,6 +1,5 @@
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
@@ -27,10 +26,6 @@ namespace ScreenTranslate
     sealed class TrayApp : ApplicationContext
     {
         const string SettingsFile = "settings.ini";
-        const int IconSizePx = 32;
-        const int IconCornerPx = 8;
-        const float IconFontPx = 22f;
-        const string IconLetter = "Я";
         // Windows cuts the tray hint at this length; a longer text makes NotifyIcon throw.
         const int TrayTextLimit = 63;
 
@@ -41,8 +36,9 @@ namespace ScreenTranslate
         readonly Toast toast = new Toast();
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip menu = Theme.CreateMenu();
-        readonly Icon activeIcon = DrawIcon(Theme.Accent);
-        readonly Icon pausedIcon = DrawIcon(Theme.AccentPaused);
+        readonly Icon activeIcon = AppIcons.Tray(false);
+        readonly Icon pausedIcon = AppIcons.Tray(true);
+        readonly Icon windowIcon = AppIcons.Window();
         readonly MouseHook hook;
         readonly SynchronizationContext ui;
         readonly RegisteredWaitHandle settingsRequests;
@@ -109,7 +105,7 @@ namespace ScreenTranslate
                 settingsWindow.Activate();
                 return;
             }
-            settingsWindow = new SettingsWindow(settings.Trigger, settings.Autostart, activeIcon, true);
+            settingsWindow = new SettingsWindow(settings.Trigger, settings.Autostart, windowIcon, true);
             // The trigger does nothing while the window is open, so it can be pressed there to pick it again.
             DropGesture();
             settingsWindow.TriggerChosen += trigger =>
@@ -158,30 +154,6 @@ namespace ScreenTranslate
             string text = paused ? Texts.TrayHintPaused : string.Format(Texts.TrayHintFormat, TriggerNames.Describe(settings.Trigger));
             tray.Icon = paused ? pausedIcon : activeIcon;
             tray.Text = text.Length > TrayTextLimit ? text.Substring(0, TrayTextLimit) : text;
-        }
-
-        public static Icon DrawIcon(Color colour)
-        {
-            using (var bitmap = new Bitmap(IconSizePx, IconSizePx))
-            using (var g = Graphics.FromImage(bitmap))
-            using (var shape = new GraphicsPath())
-            using (var fill = new SolidBrush(colour))
-            using (var ink = new SolidBrush(Theme.Surface))
-            using (var font = new Font(Theme.FontName, IconFontPx, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var centred = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                int d = IconCornerPx * 2, far = IconSizePx - d - 1;
-                shape.AddArc(0, 0, d, d, 180, 90);
-                shape.AddArc(far, 0, d, d, 270, 90);
-                shape.AddArc(far, far, d, d, 0, 90);
-                shape.AddArc(0, far, d, d, 90, 90);
-                shape.CloseFigure();
-                g.FillPath(fill, shape);
-                g.DrawString(IconLetter, font, ink, new RectangleF(0, 0, IconSizePx, IconSizePx), centred);
-                return Icon.FromHandle(bitmap.GetHicon());
-            }
         }
 
         /// Runs inside the mouse hook: only quick work here, the rest is posted to the message loop.
@@ -311,11 +283,7 @@ namespace ScreenTranslate
                 if (settingsWindow != null) settingsWindow.Close();
                 tray.Visible = false;
                 tray.Dispose();
-                foreach (Icon icon in new[] { activeIcon, pausedIcon })
-                {
-                    Native.DestroyIcon(icon.Handle);
-                    icon.Dispose();
-                }
+                foreach (Icon icon in new[] { activeIcon, pausedIcon, windowIcon }) icon.Dispose();
                 menu.Dispose();
                 CloseOverlay();
                 frame.Dispose();

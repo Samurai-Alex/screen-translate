@@ -66,7 +66,7 @@ namespace ScreenTranslate
             int[] n = position.Split(',').Select(int.Parse).ToArray();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using (Icon icon = TrayApp.DrawIcon(Theme.Accent))
+            using (Icon icon = AppIcons.Window())
             using (var window = new SettingsWindow(Trigger.Default, true, icon, false))
             {
                 window.StartPosition = FormStartPosition.Manual;

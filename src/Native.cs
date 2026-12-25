@@ -158,9 +158,6 @@ namespace ScreenTranslate
         public static extern bool SetWindowDisplayAffinity(IntPtr window, uint affinity);
 
         [DllImport("user32.dll")]
-        public static extern bool DestroyIcon(IntPtr icon);
-
-        [DllImport("user32.dll")]
         public static extern bool AllowSetForegroundWindow(uint processId);
 
         [DllImport("user32.dll")]

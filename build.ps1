@@ -28,6 +28,7 @@ if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
 
 $facade = { param($name) (Get-ChildItem "$gac\$name" -Recurse -Filter "$name.dll" | Select-Object -First 1).FullName }
 & $csc.FullName @common /target:winexe /platform:x64 "/out:$bin\ScreenTranslate.exe" "/win32manifest:$root\app.manifest" `
+    "/win32icon:$root\assets\app.ico" "/resource:$root\assets\app.ico,app.ico" "/resource:$root\assets\paused.ico,paused.ico" `
     "/r:$framework\System.Windows.Forms.dll" "/r:$framework\System.Net.Http.dll" `
     "/r:$framework\System.Runtime.WindowsRuntime.dll" `
     "/r:$(& $facade 'System.Runtime')" "/r:$(& $facade 'System.Runtime.InteropServices.WindowsRuntime')" `

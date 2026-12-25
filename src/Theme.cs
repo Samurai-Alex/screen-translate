@@ -17,7 +17,6 @@ namespace ScreenTranslate
         public static readonly Color Text = Color.FromArgb(237, 230, 218);
         public static readonly Color TextMuted = Color.FromArgb(178, 170, 158);
         public static readonly Color Accent = Color.FromArgb(156, 175, 136);
-        public static readonly Color AccentPaused = Color.FromArgb(128, 122, 114);
 
         public static ContextMenuStrip CreateMenu()
         {
