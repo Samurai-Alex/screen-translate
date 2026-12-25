@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -10,6 +11,8 @@ namespace ScreenTranslate
         public const string MonospaceFontName = "Consolas";
         public const float MenuFontPt = 9.5f;
         public const string CheckMark = "✓";
+        /// Sizes in the code are written for a monitor at 100 % scale.
+        public const float DesignDpi = 96f;
 
         public static readonly Color Surface = Color.FromArgb(46, 43, 40);
         public static readonly Color SurfaceHover = Color.FromArgb(72, 66, 59);
@@ -17,6 +20,12 @@ namespace ScreenTranslate
         public static readonly Color Text = Color.FromArgb(237, 230, 218);
         public static readonly Color TextMuted = Color.FromArgb(178, 170, 158);
         public static readonly Color Accent = Color.FromArgb(156, 175, 136);
+
+        /// A size written for 100 % scale, in the pixels of the monitor the control is on.
+        public static int Scaled(Control control, int designPx)
+        {
+            return (int)Math.Round(designPx * control.DeviceDpi / DesignDpi);
+        }
 
         public static ContextMenuStrip CreateMenu()
         {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace ScreenTranslate
@@ -40,83 +41,43 @@ namespace ScreenTranslate
         }
     }
 
-    /// A check box in the colours of the theme; the standard one is light with a blue tick.
-    sealed class ThemedCheckBox : CheckBox
-    {
-        const int BoxPx = 18;
-        const int TextGapPx = 9;
-        const float DesignDpi = 96f;
-
-        public ThemedCheckBox()
-        {
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-        }
-
-        int Scaled(int designPx)
-        {
-            return (int)Math.Round(designPx * DeviceDpi / DesignDpi);
-        }
-
-        public override Size GetPreferredSize(Size proposedSize)
-        {
-            Size text = TextRenderer.MeasureText(Text, Font);
-            return new Size(Scaled(BoxPx) + Scaled(TextGapPx) + text.Width, Math.Max(Scaled(BoxPx), text.Height));
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            int side = Scaled(BoxPx);
-            var box = new Rectangle(0, (Height - side) / 2, side - 1, side - 1);
-            e.Graphics.Clear(Theme.Surface);
-            using (var fill = new SolidBrush(Theme.SurfaceHover))
-            using (var edge = new Pen(Focused ? Theme.Accent : Theme.Border))
-            {
-                e.Graphics.FillRectangle(fill, box);
-                e.Graphics.DrawRectangle(edge, box);
-            }
-            const TextFormatFlags Centred = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter;
-            if (Checked)
-                using (var bold = new Font(Font, FontStyle.Bold))
-                    TextRenderer.DrawText(e.Graphics, Theme.CheckMark, bold, box, Theme.Accent, Centred);
-            var textArea = new Rectangle(side + Scaled(TextGapPx), 0, Width - side - Scaled(TextGapPx), Height);
-            TextRenderer.DrawText(e.Graphics, Text, Font, textArea, Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-        }
-    }
-
-    /// The settings: what to hold for a selection, and the start with Windows. Every change applies at once.
+    /// The settings: what to hold for a selection, the languages, and the start with Windows. Every change applies at once.
     sealed class SettingsWindow : Form, IMessageFilter
     {
         const float FontPt = 10f;
         const float HeadingFontPt = 11f;
-        const float DesignDpi = 96f;
         const int EdgePx = 22;
         const int GapPx = 10;
         const int SectionGapPx = 22;
         const int ValueWidthPx = 290;
         const int RowHeightPx = 36;
         const int ButtonWidthPx = 110;
+        const int ContentWidthPx = ValueWidthPx + GapPx + ButtonWidthPx;
+        const int LanguageArrowWidthPx = 30;
+        const int LanguageWidthPx = (ContentWidthPx - LanguageArrowWidthPx) / 2;
         const int ValuePaddingPx = 12;
         // Two lines of the hint, so the window keeps its size when the hint changes.
         const int HintHeightPx = 40;
         const int XButtonMask = 0xFFFF;
 
+        readonly Settings settings;
         readonly bool takesFocus;
         readonly Label value = new Label();
         readonly Label hint = new Label();
         readonly Button change = new Button();
         readonly Font headingFont = new Font(Theme.FontName, HeadingFontPt, FontStyle.Bold);
 
-        Trigger trigger;
         bool capturing;
         KeyModifiers capturedModifiers;
 
-        public event Action<Trigger> TriggerChosen;
-        public event Action<bool> AutostartChanged;
+        /// Raised after the window has changed something in the settings it was given.
+        public event Action Changed;
 
+        /// recognizerTags: the languages Windows can read, as Windows names them.
         /// takesFocus is false only for the look check, which must not pull the keyboard away from the user's work.
-        public SettingsWindow(Trigger trigger, bool autostart, Icon icon, bool takesFocus)
+        public SettingsWindow(Settings settings, IReadOnlyList<string> recognizerTags, Icon icon, bool takesFocus)
         {
-            this.trigger = trigger;
+            this.settings = settings;
             this.takesFocus = takesFocus;
 
             Text = Texts.SettingsTitle;
@@ -127,12 +88,12 @@ namespace ScreenTranslate
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            AutoScaleDimensions = new SizeF(DesignDpi, DesignDpi);
+            AutoScaleDimensions = new SizeF(Theme.DesignDpi, Theme.DesignDpi);
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-            var heading = new Label { Text = Texts.SettingsTriggerHeading, Font = headingFont, AutoSize = true, Margin = new Padding(0, 0, 0, GapPx) };
+            Label heading = Heading(Texts.SettingsTriggerHeading);
 
             value.AutoSize = false;
             value.Size = new Size(ValueWidthPx, RowHeightPx);
@@ -154,26 +115,57 @@ namespace ScreenTranslate
             row.Controls.Add(value);
             row.Controls.Add(change);
 
-            hint.AutoSize = false;
-            hint.Size = new Size(ValueWidthPx + GapPx + ButtonWidthPx, HintHeightPx);
-            hint.ForeColor = Theme.TextMuted;
-            hint.Margin = new Padding(0, GapPx, 0, SectionGapPx);
+            StyleHint(hint);
+
+            var installed = recognizerTags.Select(Languages.CodeOf).ToList();
+            var source = new ThemedDropDown(Languages.SourceChoices(recognizerTags, settings.Source), settings.Source,
+                code => installed.Contains(code) ? Languages.NameOf(code) : string.Format(Texts.LanguageNotInstalledFormat, Languages.NameOf(code)));
+            source.Picked += code => { settings.Source = code; RaiseChanged(); };
+            var target = new ThemedDropDown(Languages.Targets, settings.Target, Languages.NameOf);
+            target.Picked += code => { settings.Target = code; RaiseChanged(); };
+            var arrow = new Label
+            {
+                Text = Texts.LanguageArrow,
+                AutoSize = false,
+                Size = new Size(LanguageArrowWidthPx, RowHeightPx),
+                TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = Theme.TextMuted,
+                Margin = Padding.Empty,
+            };
+            var languageRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
+            foreach (ThemedDropDown list in new[] { source, target })
+            {
+                list.Size = new Size(LanguageWidthPx, RowHeightPx);
+                list.Margin = Padding.Empty;
+            }
+            languageRow.Controls.AddRange(new Control[] { source, arrow, target });
+            var languageHint = new Label { Text = Texts.SettingsLanguagesHint };
+            StyleHint(languageHint);
 
             var startWithWindows = new ThemedCheckBox
             {
                 Text = Texts.SettingsAutostart,
-                Checked = autostart,
+                Checked = settings.Autostart,
                 AutoSize = true,
                 Margin = new Padding(0, 0, 0, SectionGapPx),
             };
-            startWithWindows.CheckedChanged += (s, e) => { if (AutostartChanged != null) AutostartChanged(startWithWindows.Checked); };
+            startWithWindows.CheckedChanged += (s, e) =>
+            {
+                settings.Autostart = startWithWindows.Checked;
+                RaiseChanged();
+            };
 
             var done = new Button { Text = Texts.SettingsDone, Anchor = AnchorStyles.Right };
             StyleButton(done);
             done.Click += (s, e) => Close();
 
             var layout = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(EdgePx) };
-            foreach (Control control in new Control[] { heading, row, hint, startWithWindows, done }) layout.Controls.Add(control);
+            foreach (Control control in new Control[]
+            {
+                heading, row, hint,
+                Heading(Texts.SettingsLanguagesHeading), languageRow, languageHint,
+                startWithWindows, done,
+            }) layout.Controls.Add(control);
             Controls.Add(layout);
 
             ShowTrigger();
@@ -181,6 +173,24 @@ namespace ScreenTranslate
         }
 
         protected override bool ShowWithoutActivation { get { return !takesFocus; } }
+
+        Label Heading(string text)
+        {
+            return new Label { Text = text, Font = headingFont, AutoSize = true, Margin = new Padding(0, 0, 0, GapPx) };
+        }
+
+        static void StyleHint(Label label)
+        {
+            label.AutoSize = false;
+            label.Size = new Size(ContentWidthPx, HintHeightPx);
+            label.ForeColor = Theme.TextMuted;
+            label.Margin = new Padding(0, GapPx, 0, SectionGapPx);
+        }
+
+        void RaiseChanged()
+        {
+            if (Changed != null) Changed();
+        }
 
         static void StyleButton(Button button)
         {
@@ -201,6 +211,7 @@ namespace ScreenTranslate
 
         void ShowTrigger()
         {
+            Trigger trigger = settings.Trigger;
             value.Text = TriggerNames.Describe(trigger);
             hint.Text = trigger.IsMouse ? Texts.SettingsHowMouse : trigger.Key != 0 ? Texts.SettingsHowKey : Texts.SettingsHowModifiers;
             change.Text = Texts.SettingsChange;
@@ -232,9 +243,9 @@ namespace ScreenTranslate
 
         void Choose(Trigger chosen)
         {
-            trigger = chosen;
+            settings.Trigger = chosen;
             StopCapture();
-            if (TriggerChosen != null) TriggerChosen(chosen);
+            RaiseChanged();
         }
 
         /// While a new trigger is being picked, keys and the extra mouse buttons are read here,

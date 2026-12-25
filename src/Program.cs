@@ -25,11 +25,13 @@ namespace ScreenTranslate
         const string ShowSettingsSignal = "ScreenTranslate.ShowSettings";
         const string RegionSwitch = "--region";
         const string SettingsSwitch = "--settings";
+        const char LanguageSeparator = ':';
 
         [STAThread]
         static int Main(string[] args)
         {
-            if (args.Length == 3 && args[0] == RegionSwitch) return TranslateRegionToFiles(args[1], args[2]);
+            bool region = args.Length >= 3 && args.Length <= 4 && args[0] == RegionSwitch;
+            if (region) return TranslateRegionToFiles(args[1], args[2], args.Length == 4 ? args[3] : null);
             if (args.Length == 2 && args[0] == SettingsSwitch) return ShowSettingsOnly(args[1]);
 
             bool first;
@@ -67,7 +69,7 @@ namespace ScreenTranslate
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             using (Icon icon = AppIcons.Window())
-            using (var window = new SettingsWindow(Trigger.Default, true, icon, false))
+            using (var window = new SettingsWindow(new Settings(), OcrReader.InstalledTags(), icon, false))
             {
                 window.StartPosition = FormStartPosition.Manual;
                 window.Location = new Point(n[0], n[1]);
@@ -76,16 +78,22 @@ namespace ScreenTranslate
             return 0;
         }
 
-        /// Check without the mouse: ScreenTranslate.exe --region x,y,width,height folder
+        /// Check without the mouse: ScreenTranslate.exe --region x,y,width,height folder [source:target]
         /// translates that screen area once and writes overlay.png and result.txt into the folder.
-        static int TranslateRegionToFiles(string region, string folder)
+        static int TranslateRegionToFiles(string region, string folder, string languages)
         {
             int[] n = region.Split(',').Select(int.Parse).ToArray();
+            LanguagePair pair = new Settings().Pair;
+            if (languages != null)
+            {
+                string[] codes = languages.Split(LanguageSeparator);
+                pair = new LanguagePair(codes[0], codes[1]);
+            }
             var report = new StringBuilder();
             int exitCode = 0;
             try
             {
-                using (OverlayContent content = Task.Run(() => Pipeline.RunAsync(new Rectangle(n[0], n[1], n[2], n[3]))).GetAwaiter().GetResult())
+                using (OverlayContent content = Task.Run(() => Pipeline.RunAsync(new Rectangle(n[0], n[1], n[2], n[3]), pair)).GetAwaiter().GetResult())
                 using (var picture = new Bitmap(content.Bounds.Width, content.Bounds.Height))
                 {
                     using (var g = Graphics.FromImage(picture)) OverlayRenderer.Draw(g, content);

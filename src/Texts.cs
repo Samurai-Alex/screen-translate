@@ -19,6 +19,10 @@ namespace ScreenTranslate
         public const string SettingsChange = "Изменить";
         public const string SettingsCancelChange = "Отмена";
         public const string SettingsDone = "Готово";
+        public const string SettingsLanguagesHeading = "С какого языка и на какой";
+        public const string SettingsLanguagesHint = "Слева языки, которые умеет читать Windows. Добавить: Параметры, «Время и язык», «Язык и регион».";
+        public const string LanguageNotInstalledFormat = "{0} (не установлен)";
+        public const string LanguageArrow = "→";
         public const string SettingsAutostart = "Запускать вместе с Windows";
         public const string SettingsHowMouse = "Зажмите кнопку, обведите текст и отпустите. Короткий щелчок работает как обычно.";
         public const string SettingsHowKey = "Зажмите, обведите текст мышью и отпустите. Короткое нажатие работает как обычно.";
@@ -37,9 +41,9 @@ namespace ScreenTranslate
 
         public const string Translating = "Перевожу…";
         public const string Copied = "Скопировано";
-        public const string NoText = "Английский текст не найден";
+        public const string NoText = "Текст не найден";
         public const string TranslatorUnavailable = "Переводчик не отвечает. Проверьте интернет";
-        public const string NoOcrLanguage = "В Windows не установлено распознавание английского";
+        public const string NoOcrLanguageFormat = "В Windows не установлен язык распознавания: {0}";
         public const string AreaTooLarge = "Область слишком большая";
         public const string UnexpectedError = "Не получилось перевести";
         public const string HookFailed = "Не удалось подключиться к мыши или клавиатуре. Программа закроется.";

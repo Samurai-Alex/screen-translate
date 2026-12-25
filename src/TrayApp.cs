@@ -66,7 +66,7 @@ namespace ScreenTranslate
             ApplyTrigger();
             BuildMenu();
             tray.ContextMenuStrip = menu;
-            tray.DoubleClick += (s, e) => OpenSettings();
+            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenSettings(); };
             tray.Visible = true;
             UpdateTray();
 
@@ -105,20 +105,14 @@ namespace ScreenTranslate
                 settingsWindow.Activate();
                 return;
             }
-            settingsWindow = new SettingsWindow(settings.Trigger, settings.Autostart, windowIcon, true);
+            settingsWindow = new SettingsWindow(settings, OcrReader.InstalledTags(), windowIcon, true);
             // The trigger does nothing while the window is open, so it can be pressed there to pick it again.
             DropGesture();
-            settingsWindow.TriggerChosen += trigger =>
+            settingsWindow.Changed += () =>
             {
-                settings.Trigger = trigger;
                 ApplySettings();
                 ApplyTrigger();
                 UpdateTray();
-            };
-            settingsWindow.AutostartChanged += enabled =>
-            {
-                settings.Autostart = enabled;
-                ApplySettings();
             };
             settingsWindow.FormClosed += (s, e) => settingsWindow = null;
             settingsWindow.Show();
@@ -239,7 +233,7 @@ namespace ScreenTranslate
             toast.ShowNear(selection, Texts.Translating, false);
             OverlayContent content = null;
             string failure = null;
-            try { content = await Pipeline.RunAsync(selection); }
+            try { content = await Pipeline.RunAsync(selection, settings.Pair); }
             catch (PipelineException e) { failure = e.Message; }
             catch (Exception) { failure = Texts.UnexpectedError; }
 

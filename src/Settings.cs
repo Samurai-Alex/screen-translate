@@ -7,11 +7,17 @@ namespace ScreenTranslate
     {
         const string TriggerKey = "trigger";
         const string AutostartKey = "autostart";
+        const string SourceKey = "source";
+        const string TargetKey = "target";
         const string On = "on";
         const string Off = "off";
 
         public Trigger Trigger = Trigger.Default;
         public bool Autostart = true;
+        public string Source = Languages.DefaultSource;
+        public string Target = Languages.DefaultTarget;
+
+        public LanguagePair Pair { get { return new LanguagePair(Source, Target); } }
 
         public static Settings Parse(string text)
         {
@@ -27,6 +33,10 @@ namespace ScreenTranslate
                     settings.Trigger = trigger;
                 else if (key == AutostartKey && (value == On || value == Off))
                     settings.Autostart = value == On;
+                else if (key == SourceKey && Languages.IsCode(value))
+                    settings.Source = value;
+                else if (key == TargetKey && Array.IndexOf(Languages.Targets, value) >= 0)
+                    settings.Target = value;
             }
             return settings;
         }
@@ -34,7 +44,9 @@ namespace ScreenTranslate
         public string Serialize()
         {
             return TriggerKey + "=" + Trigger + Environment.NewLine
-                + AutostartKey + "=" + (Autostart ? On : Off) + Environment.NewLine;
+                + AutostartKey + "=" + (Autostart ? On : Off) + Environment.NewLine
+                + SourceKey + "=" + Source + Environment.NewLine
+                + TargetKey + "=" + Target + Environment.NewLine;
         }
 
         public static Settings Load(string path)

@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
+using Windows.Globalization;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 
@@ -13,7 +14,6 @@ namespace ScreenTranslate
     /// Text recognition built into Windows: works offline, nothing leaves the PC at this step.
     static class OcrReader
     {
-        const string LanguagePrefix = "en";
         // The screenshot is read at its own size and enlarged: measured on real screens, labels inside
         // bordered buttons are found only at the original size, and some small text only when enlarged.
         static readonly int[] Scales = { 1, 2 };
@@ -21,36 +21,42 @@ namespace ScreenTranslate
         const int MarginPx = 16;
 
         static OcrEngine engine;
+        static string engineSource;
 
-        static OcrEngine Engine
+        /// The recognition languages installed in Windows, as Windows names them.
+        public static List<string> InstalledTags()
         {
-            get
+            return OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag).ToList();
+        }
+
+        /// Null when Windows has no recognition for the language. Asked again every time then: the user may install it meanwhile.
+        static OcrEngine EngineFor(string source)
+        {
+            if (engine == null || engineSource != source)
             {
-                if (engine == null)
-                {
-                    var language = OcrEngine.AvailableRecognizerLanguages
-                        .FirstOrDefault(l => l.LanguageTag.StartsWith(LanguagePrefix, StringComparison.OrdinalIgnoreCase));
-                    if (language != null) engine = OcrEngine.TryCreateFromLanguage(language);
-                }
-                return engine;
+                string tag = Languages.RecognizerFor(source, InstalledTags());
+                engine = tag == null ? null : OcrEngine.TryCreateFromLanguage(new Language(tag));
+                engineSource = source;
             }
+            return engine;
         }
 
         /// Recognised lines with their boxes in the pixels of the given screenshot.
-        public static async Task<List<OcrLine>> ReadAsync(Bitmap capture)
+        public static async Task<List<OcrLine>> ReadAsync(Bitmap capture, string source)
         {
-            OcrEngine ocr = Engine;
-            if (ocr == null) throw new PipelineException(Texts.NoOcrLanguage);
+            OcrEngine ocr = EngineFor(source);
+            if (ocr == null) throw new PipelineException(string.Format(Texts.NoOcrLanguageFormat, Languages.NameOf(source)));
+            bool spaced = Languages.IsSpaced(source);
 
             int longest = Math.Max(capture.Width, capture.Height);
             var passes = new List<List<OcrLine>>();
             foreach (int scale in Scales.Where(s => longest * s + 2 * MarginPx <= OcrEngine.MaxImageDimension))
-                passes.Add(await ReadAtScaleAsync(ocr, capture, scale));
+                passes.Add(await ReadAtScaleAsync(ocr, capture, scale, spaced));
             if (passes.Count == 0) throw new PipelineException(Texts.AreaTooLarge);
             return passes.Aggregate(TextBlocks.MergePasses);
         }
 
-        static async Task<List<OcrLine>> ReadAtScaleAsync(OcrEngine ocr, Bitmap capture, int scale)
+        static async Task<List<OcrLine>> ReadAtScaleAsync(OcrEngine ocr, Bitmap capture, int scale, bool spaced)
         {
             using (SoftwareBitmap image = await Task.Run(() => Prepare(capture, scale)))
             {
@@ -61,7 +67,7 @@ namespace ScreenTranslate
                     return new OcrWord(word.Text, new RectangleF(
                         ((float)r.X - MarginPx) / scale, ((float)r.Y - MarginPx) / scale,
                         (float)r.Width / scale, (float)r.Height / scale));
-                }).ToList()));
+                }).ToList()), spaced);
             }
         }
 
