@@ -19,8 +19,8 @@ namespace ScreenTranslate
     sealed class Reading
     {
         public List<TextBlock> Blocks;
-        /// Some lines are already in the language of the translation and were left out.
-        public bool LeftTargetLines;
+        /// Lines that are already in the language of the translation: they are not translated.
+        public List<OcrLine> Untouched;
         public long OcrMs;
 
         public List<string> Texts { get { return Blocks.Select(b => b.Text).ToList(); } }
@@ -37,7 +37,7 @@ namespace ScreenTranslate
             using (Bitmap capture = ScreenCapture.Grab(selection))
             {
                 Reading reading = await ReadAsync(capture, languages);
-                if (reading.Blocks.Count == 0) throw new PipelineException(reading.LeftTargetLines ? Texts.AlreadyTranslated : Texts.NoText);
+                if (reading.Blocks.Count == 0) throw new PipelineException(reading.Untouched.Count > 0 ? Texts.AlreadyTranslated : Texts.NoText);
                 var clock = Stopwatch.StartNew();
                 string[] translated = await Translator.TranslateAsync(reading.Texts, languages);
                 return Compose(selection, capture, reading, translated, clock.ElapsedMilliseconds, true);
@@ -52,17 +52,23 @@ namespace ScreenTranslate
             List<OcrLine>[] read = both
                 ? await OcrReader.ReadAsync(capture, languages.Source, languages.Target)
                 : await OcrReader.ReadAsync(capture, languages.Source);
-            List<OcrLine> lines = both ? await Task.Run(() => WithoutTargetLines(read[0], read[1], languages)) : read[0];
-            var blocks = TextBlocks.Group(lines, Languages.IsSpaced(languages.Source));
+            // On the thread pool: the dictionaries of Windows are opened and asked there (see SpellDictionary).
+            SplitLines split = both ? await Task.Run(() => Split(read[0], read[1], languages)) : AllTranslated(read[0]);
+            var blocks = TextBlocks.Group(split.Translate, Languages.IsSpaced(languages.Source));
             TextBlocks.UnifyFontSizes(blocks);
-            return new Reading { Blocks = blocks, LeftTargetLines = lines.Count < read[0].Count, OcrMs = clock.ElapsedMilliseconds };
+            return new Reading { Blocks = blocks, Untouched = split.Untouched, OcrMs = clock.ElapsedMilliseconds };
         }
 
-        static List<OcrLine> WithoutTargetLines(List<OcrLine> sourceLines, List<OcrLine> targetLines, LanguagePair languages)
+        static SplitLines Split(List<OcrLine> sourceLines, List<OcrLine> targetLines, LanguagePair languages)
         {
-            try { return TargetText.ToTranslate(sourceLines, targetLines, Written(languages.Source), Written(languages.Target)); }
+            try { return TargetText.Split(sourceLines, targetLines, Written(languages.Source), Written(languages.Target)); }
             // The dictionaries are a service of Windows; when it fails, everything is translated as it was read.
-            catch (COMException) { return sourceLines; }
+            catch (COMException) { return AllTranslated(sourceLines); }
+        }
+
+        static SplitLines AllTranslated(List<OcrLine> lines)
+        {
+            return new SplitLines { Translate = lines, Untouched = new List<OcrLine>() };
         }
 
         static WrittenLanguage Written(string code)
@@ -79,6 +85,17 @@ namespace ScreenTranslate
             float roomToTheRight = screen.Right - selection.Left;
             float width = Math.Max(selection.Width, Math.Min(OverlayLayout.MinWidthPx * dpiScale, roomToTheRight));
             var inputs = reading.Blocks.Select((b, i) => Describe(capture, b, translated[i])).ToList();
+            // Only a window with its own screenshot can move a line it does not translate when a neighbour grows;
+            // over the live screen such a line stays where it is.
+            if (withBackground)
+            {
+                foreach (OcrLine line in reading.Untouched)
+                {
+                    LayoutInput untouched = Describe(capture, new TextBlock { Box = line.Box, FontPx = line.FontPx }, "");
+                    untouched.Untouched = true;
+                    inputs.Add(untouched);
+                }
+            }
             LayoutResult layout = OverlayLayout.Arrange(width, selection.Height, inputs, OverlayRenderer.Measure, dpiScale);
 
             var bounds = new Rectangle(selection.Location, Size.Ceiling(layout.Size));

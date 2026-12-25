@@ -484,6 +484,40 @@ namespace ScreenTranslate.Tests
             Check.True(result.Blocks[0].Rect.Width <= 200, "not wider than the original paragraph");
         }
 
+        static LayoutInput Untouched(float x, float y, float w, float h)
+        {
+            return new LayoutInput { Text = "", Box = new RectangleF(x, y, w, h), FontPx = h, Untouched = true };
+        }
+
+        /// An untouched line is a piece of the picture: it has no text to measure.
+        static SizeF MeasureTexts(LayoutInput block, float fontPx, float maxWidth)
+        {
+            if (block.Untouched) throw new Exception("an untouched line was measured");
+            return Measure(block, fontPx, maxWidth);
+        }
+
+        public static void UntouchedLineKeepsItsPlaceAndSize()
+        {
+            var result = OverlayLayout.Arrange(400, 30, new[] { Block("Да", 0, 0, 30, 14, 14), Untouched(150, 0, 80, 14) }, MeasureTexts, 1f);
+            Check.Equal(new RectangleF(150, 0, 80, 14), result.Blocks.Find(b => b.SourceIndex == 1).Rect);
+        }
+
+        public static void LabelThatCannotFitMovesTheUntouchedLineBesideIt()
+        {
+            var result = OverlayLayout.Arrange(400, 30, new[] { Untouched(150, 0, 80, 14), Block(new string('я', 60), 0, 0, 50, 14, 14) }, MeasureTexts, 1f);
+            PlacedBlock untouched = result.Blocks.Find(b => b.SourceIndex == 0);
+            Check.True(untouched.Rect.Left >= result.Blocks.Find(b => b.SourceIndex == 1).Rect.Right, "moved to the right of the label");
+            Check.Equal(new SizeF(80, 14), untouched.Rect.Size, "keeps its size");
+            Check.Equal(new RectangleF(150, 0, 80, 14), untouched.SourceBox, "remembers where it was");
+        }
+
+        public static void ParagraphThatGrewMovesTheUntouchedLineBelowIt()
+        {
+            var result = OverlayLayout.Arrange(200, 60, new[] { Block(new string('я', 200), 0, 0, 200, 14, 14), Untouched(0, 20, 120, 14) }, MeasureTexts, 1f);
+            Check.True(result.Blocks[1].Rect.Top >= result.Blocks[0].Rect.Bottom, "moved below the paragraph");
+            Check.Equal(new SizeF(120, 14), result.Blocks[1].Rect.Size, "keeps its size");
+        }
+
         public static void BlocksAreOrderedTopToBottom()
         {
             var result = OverlayLayout.Arrange(400, 100, new[]

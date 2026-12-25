@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Text;
+using System.Linq;
 
 namespace ScreenTranslate
 {
@@ -63,7 +64,7 @@ namespace ScreenTranslate
         public static void Draw(Graphics g, OverlayContent content)
         {
             g.DrawImageUnscaled(content.Background, 0, 0);
-            DrawBlocks(g, content.Blocks);
+            DrawBlocks(g, content.Blocks, content.Background);
             DrawFrame(g, content.Bounds.Size);
         }
 
@@ -73,17 +74,31 @@ namespace ScreenTranslate
                 g.DrawRectangle(pen, 0, 0, size.Width - 1, size.Height - 1);
         }
 
-        public static void DrawBlocks(Graphics g, List<PlacedBlock> blocks)
+        /// screenshot: the picture an untouched line is taken from when a neighbour has moved it. Without a screenshot
+        /// such lines are not drawn: the live screen under the window shows them.
+        public static void DrawBlocks(Graphics g, List<PlacedBlock> blocks, Bitmap screenshot = null)
         {
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var translated = blocks.Where(b => !b.Source.Untouched).ToList();
+            var moved = blocks.Where(b => b.Source.Untouched && screenshot != null && b.Rect.Location != b.SourceBox.Location).ToList();
 
             // All fills first, so a block that grew never paints over its neighbour's text.
-            foreach (var block in blocks)
+            foreach (var block in translated)
             {
                 FillRounded(g, block.Source.Colors.Background, block.SourceBox);
                 FillRounded(g, block.Source.Colors.Background, block.Rect);
             }
-            foreach (var block in blocks)
+            foreach (var block in moved) FillRounded(g, block.Source.Colors.Background, block.SourceBox);
+            foreach (var block in moved)
+            {
+                // Whole pixels at both ends, or the copied letters would blur.
+                Rectangle from = Rectangle.Round(RectangleF.Inflate(block.SourceBox, BlockPaddingPx, BlockPaddingPx));
+                from.Intersect(new Rectangle(Point.Empty, screenshot.Size));
+                var to = from;
+                to.Offset((int)Math.Round(block.Rect.X - block.SourceBox.X), (int)Math.Round(block.Rect.Y - block.SourceBox.Y));
+                g.DrawImage(screenshot, to, from, GraphicsUnit.Pixel);
+            }
+            foreach (var block in translated)
             {
                 using (var font = CreateFont(block.Source, block.FontPx))
                 using (var brush = new SolidBrush(block.Source.Colors.Foreground))

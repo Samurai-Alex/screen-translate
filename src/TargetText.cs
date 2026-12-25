@@ -20,6 +20,15 @@ namespace ScreenTranslate
         }
     }
 
+    /// The lines of one picture by what is done with them.
+    public sealed class SplitLines
+    {
+        /// Lines of the source reading, in their order.
+        public List<OcrLine> Translate;
+        /// Lines that are already in the target language, as the recognition of that language read them.
+        public List<OcrLine> Untouched;
+    }
+
     /// Finds the lines that are already in the language the user translates into, so that they are left as they are.
     /// The recognition of the source language reads such a line as nonsense in its own letters ("Отмена" as "OTMeHa"),
     /// and the translation of nonsense is nonsense. So the same picture is also read by the recognition of the target
@@ -31,9 +40,11 @@ namespace ScreenTranslate
         /// One place of the picture as both recognitions read it.
         sealed class Place
         {
-            public readonly List<int> SourceLines = new List<int>();
+            public readonly List<OcrLine> SourceLines = new List<OcrLine>();
             public readonly List<OcrLine> TargetLines = new List<OcrLine>();
             public string SourceText, TargetText;
+            public RectangleF Box;
+            public Verdict Verdict;
         }
 
         /// How much of a reading speaks for its language.
@@ -56,36 +67,33 @@ namespace ScreenTranslate
         const string MarksInsideWords = "-'’";
         const string WordSeparator = " ";
 
-        /// The lines of the source reading that are to be translated, in their order.
         /// sourceLines, targetLines: one picture as read by the recognition of each language.
-        public static List<OcrLine> ToTranslate(IReadOnlyList<OcrLine> sourceLines, IReadOnlyList<OcrLine> targetLines,
+        public static SplitLines Split(IReadOnlyList<OcrLine> sourceLines, IReadOnlyList<OcrLine> targetLines,
             WrittenLanguage source, WrittenLanguage target)
         {
-            List<Place> places = Places(sourceLines, targetLines);
+            Place[] placeOf = Places(sourceLines, targetLines);
+            var places = placeOf.Distinct().ToList();
             // Both readings are judged the same way: a dictionary is stricter than the look of the words.
             bool byDictionary = source.RealWords != null && target.RealWords != null;
             Func<string, bool> realInSource = RealWordTest(places.Select(p => p.SourceText), source, byDictionary);
             Func<string, bool> realInTarget = RealWordTest(places.Select(p => p.TargetText), target, byDictionary);
 
-            var verdicts = new Verdict[sourceLines.Count];
             foreach (Place place in places)
-            {
-                Verdict verdict = place.TargetLines.Count == 0 ? Verdict.Source
+                place.Verdict = place.TargetLines.Count == 0 ? Verdict.Source
                     : Judge(Weigh(place.SourceText, source, realInSource), Weigh(place.TargetText, target, realInTarget));
-                foreach (int line in place.SourceLines) verdicts[line] = verdict;
-            }
 
-            var clear = Enumerable.Range(0, verdicts.Length).Where(i => verdicts[i] != Verdict.Unclear).ToList();
-            var kept = new List<OcrLine>();
-            for (int i = 0; i < verdicts.Length; i++)
+            // A word that is real in both languages ("Mope" and "Море"), or in neither, goes with the text next to it;
+            // with nothing clear around, it is translated.
+            var clear = places.Where(p => p.Verdict != Verdict.Unclear).ToList();
+            var unclear = places.Except(clear).ToList();
+            var settled = unclear.Select(p => clear.Count == 0 ? Verdict.Source : clear.OrderBy(c => Distance(c.Box, p.Box)).First().Verdict).ToList();
+            for (int i = 0; i < unclear.Count; i++) unclear[i].Verdict = settled[i];
+
+            return new SplitLines
             {
-                Verdict verdict = verdicts[i];
-                // A word that is real in both languages ("Mope" and "Море"), or in neither, goes with the text next to it.
-                if (verdict == Verdict.Unclear && clear.Count > 0)
-                    verdict = verdicts[clear.OrderBy(j => Distance(sourceLines[j].Box, sourceLines[i].Box)).First()];
-                if (verdict != Verdict.Target) kept.Add(sourceLines[i]);
-            }
-            return kept;
+                Translate = sourceLines.Where((line, i) => placeOf[i].Verdict != Verdict.Target).ToList(),
+                Untouched = places.Where(p => p.Verdict == Verdict.Target).SelectMany(p => p.TargetLines).ToList(),
+            };
         }
 
         static Verdict Judge(Proof asSource, Proof asTarget)
@@ -100,7 +108,8 @@ namespace ScreenTranslate
         }
 
         /// Puts together the lines both recognitions found in one place: they often cut one line into different pieces.
-        static List<Place> Places(IReadOnlyList<OcrLine> sourceLines, IReadOnlyList<OcrLine> targetLines)
+        /// Gives the place of every source line.
+        static Place[] Places(IReadOnlyList<OcrLine> sourceLines, IReadOnlyList<OcrLine> targetLines)
         {
             var placeOf = sourceLines.Select(line => new Place()).ToArray();
             foreach (OcrLine other in targetLines)
@@ -117,14 +126,14 @@ namespace ScreenTranslate
                 joined.TargetLines.Add(other);
             }
 
-            for (int i = 0; i < placeOf.Length; i++) placeOf[i].SourceLines.Add(i);
-            var places = placeOf.Distinct().ToList();
-            foreach (Place place in places)
+            for (int i = 0; i < placeOf.Length; i++) placeOf[i].SourceLines.Add(sourceLines[i]);
+            foreach (Place place in placeOf.Distinct())
             {
-                place.SourceText = InReadingOrder(place.SourceLines.Select(i => sourceLines[i]));
+                place.SourceText = InReadingOrder(place.SourceLines);
                 place.TargetText = InReadingOrder(place.TargetLines);
+                place.Box = place.SourceLines.Select(line => line.Box).Aggregate(RectangleF.Union);
             }
-            return places;
+            return placeOf;
         }
 
         static string InReadingOrder(IEnumerable<OcrLine> lines)

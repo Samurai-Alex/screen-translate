@@ -34,9 +34,9 @@ namespace ScreenTranslate.Tests
 
         static string Translated(IReadOnlyList<OcrLine> source, IReadOnlyList<OcrLine> target, bool dictionaries = true)
         {
-            var lines = TargetText.ToTranslate(source, target,
+            SplitLines split = TargetText.Split(source, target,
                 Language("en", dictionaries ? English : null), Language("ru", dictionaries ? Russian : null));
-            return string.Join("|", lines.Select(l => l.Text));
+            return string.Join("|", split.Translate.Select(l => l.Text));
         }
 
         public static void RussianSentenceReadAsLatinNonsenseIsLeftAlone()
@@ -58,6 +58,26 @@ namespace ScreenTranslate.Tests
             var source = new[] { Line(0, "HaxMMTe Save UT06bl coxpaHVITb") };
             var target = new[] { Line(0, "Нажмите Save чтобы сохранить") };
             Check.Equal("", Translated(source, target));
+        }
+
+        public static void UntouchedLinesAreGivenAsTheTargetRecognitionReadThem()
+        {
+            // The English recognition saw only the end of the Russian line; the place of the whole line is what must stay free.
+            var source = new[] { Line(0, "Mei-iHO Qanna", 105, 160), Line(1, "Settings") };
+            var target = new[] { Line(0, "Откройте меню файла", 20, 250), Line(1, "Settings") };
+            SplitLines split = TargetText.Split(source, target, Language("en", English), Language("ru", Russian));
+            Check.Equal("Откройте меню файла", string.Join("|", split.Untouched.Select(l => l.Text)));
+            Check.Equal(20f, split.Untouched[0].Box.Left);
+            Check.Equal("Settings", string.Join("|", split.Translate.Select(l => l.Text)));
+        }
+
+        public static void UnclearPiecesOfOnePlaceAreSettledTogether()
+        {
+            // "Ko" and "T" are the two pieces of "Кот"; each piece alone is nearer to another clear line.
+            var source = new[] { Line(0, "Open the file menu", 20, 150), Line(1, "Ko", 20, 20), Line(1, "T", 300, 10), Line(2, "OTKpoVITe Mei-iHO Qanna", 300, 200) };
+            var target = new[] { Line(0, "Ореп the file тепи", 20, 150), Line(1, "Кот", 20, 290), Line(2, "Откройте меню файла", 300, 200) };
+            SplitLines split = TargetText.Split(source, target, Language("en", English), Language("ru", Russian));
+            Check.True(split.Translate.Count == 1 || split.Translate.Count == 3, "both pieces go the same way: " + split.Translate.Count);
         }
 
         public static void EachLineIsJudgedOnItsOwn()
@@ -139,7 +159,7 @@ namespace ScreenTranslate.Tests
             var russian = new WrittenLanguage(letter => Languages.Writes("ru", letter), counting);
             var source = new[] { Line(0, "Settings"), Line(1, "OTMeHa"), Line(2, "Open the file menu") };
             var target = new[] { Line(0, "Settings"), Line(1, "Отмена"), Line(2, "Ореп the file тепи") };
-            Check.Equal(2, TargetText.ToTranslate(source, target, english, russian).Count, "lines");
+            Check.Equal(2, TargetText.Split(source, target, english, russian).Translate.Count, "lines");
             Check.Equal(2, questions, "questions");
         }
 
@@ -153,8 +173,8 @@ namespace ScreenTranslate.Tests
             };
             var english = new WrittenLanguage(letter => Languages.Writes("en", letter), strict);
             var russian = new WrittenLanguage(letter => Languages.Writes("ru", letter), strict);
-            var lines = TargetText.ToTranslate(new[] { Line(0, "Settings") }, new[] { Line(0, "Settings") }, english, russian);
-            Check.Equal(1, lines.Count);
+            SplitLines split = TargetText.Split(new[] { Line(0, "Settings") }, new[] { Line(0, "Settings") }, english, russian);
+            Check.Equal(1, split.Translate.Count);
         }
 
         public static void LineOnlyTheSourceRecognitionSawIsTranslated()
@@ -182,8 +202,8 @@ namespace ScreenTranslate.Tests
         {
             // The empty Russian dictionary would call every word unreal. It is not asked while the English one is missing:
             // both readings are judged the same way.
-            var lines = TargetText.ToTranslate(new[] { Line(0, "OTMeHa") }, new[] { Line(0, "Отмена") }, Language("en", null), Language("ru", new HashSet<string>()));
-            Check.Equal(0, lines.Count);
+            SplitLines split = TargetText.Split(new[] { Line(0, "OTMeHa") }, new[] { Line(0, "Отмена") }, Language("en", null), Language("ru", new HashSet<string>()));
+            Check.Equal(0, split.Translate.Count);
         }
     }
 }

@@ -15,6 +15,9 @@ namespace ScreenTranslate
         public BlockColors Colors;
         public bool Bold;
         public bool Monospace;
+        /// Not a translation but a line that is left as it is on the screen. It keeps its size and has no text;
+        /// it only moves when a neighbour that grew needs its place.
+        public bool Untouched;
     }
 
     public sealed class PlacedBlock
@@ -80,6 +83,7 @@ namespace ScreenTranslate
         static PlacedBlock Fit(LayoutInput block, int index, IReadOnlyList<LayoutInput> all, float width, float gap, MeasureText measure, float dpiScale)
         {
             RectangleF box = block.Box;
+            if (block.Untouched) return new PlacedBlock { SourceIndex = index, Source = block, Text = block.Text, Rect = box, SourceBox = box, FontPx = block.FontPx };
             float x = Math.Max(0, box.Left);
             float toEdge = Math.Max(width - x, box.Width);
             float toNeighbour = toEdge;
