@@ -55,17 +55,17 @@ namespace ScreenTranslate
         const int ContentWidthPx = ValueWidthPx + GapPx + ButtonWidthPx;
         const int LanguageArrowWidthPx = 30;
         const int LanguageWidthPx = (ContentWidthPx - LanguageArrowWidthPx) / 2;
-        const int ValuePaddingPx = 12;
+        const int ValuePaddingPx = 16;
         // Two lines of the hint, so the window keeps its size when the hint changes.
         const int HintHeightPx = 40;
         const int XButtonMask = 0xFFFF;
 
         readonly Settings settings;
         readonly bool takesFocus;
-        readonly Label value = new Label();
+        readonly PillField value = new PillField();
         readonly Label hint = new Label();
-        readonly Button change = new Button();
-        readonly Font headingFont = new Font(Theme.FontName, HeadingFontPt, FontStyle.Bold);
+        readonly PillButton change = RowButton();
+        readonly Font headingFont = new Font(Theme.UiFontName, HeadingFontPt, FontStyle.Bold);
 
         bool capturing;
         KeyModifiers capturedModifiers;
@@ -82,7 +82,7 @@ namespace ScreenTranslate
 
             Text = Texts.SettingsTitle;
             Icon = icon;
-            Font = new Font(Theme.FontName, FontPt);
+            Font = new Font(Theme.UiFontName, FontPt);
             BackColor = Theme.Surface;
             ForeColor = Theme.Text;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -99,16 +99,8 @@ namespace ScreenTranslate
             value.Size = new Size(ValueWidthPx, RowHeightPx);
             value.TextAlign = ContentAlignment.MiddleLeft;
             value.Padding = new Padding(ValuePaddingPx, 0, ValuePaddingPx, 0);
-            value.BackColor = Theme.SurfaceHover;
-            value.AutoEllipsis = true;
             value.Margin = new Padding(0, 0, GapPx, 0);
-            value.Paint += (s, e) =>
-            {
-                using (var pen = new Pen(capturing ? Theme.Accent : Theme.Border))
-                    e.Graphics.DrawRectangle(pen, 0, 0, value.Width - 1, value.Height - 1);
-            };
 
-            StyleButton(change);
             change.Click += (s, e) => { if (capturing) StopCapture(); else StartCapture(); };
 
             var row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
@@ -155,8 +147,9 @@ namespace ScreenTranslate
                 RaiseChanged();
             };
 
-            var done = new Button { Text = Texts.SettingsDone, Anchor = AnchorStyles.Right };
-            StyleButton(done);
+            PillButton done = RowButton();
+            done.Text = Texts.SettingsDone;
+            done.Anchor = AnchorStyles.Right;
             done.Click += (s, e) => Close();
 
             var layout = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(EdgePx) };
@@ -192,15 +185,9 @@ namespace ScreenTranslate
             if (Changed != null) Changed();
         }
 
-        static void StyleButton(Button button)
+        static PillButton RowButton()
         {
-            button.Size = new Size(ButtonWidthPx, RowHeightPx);
-            button.Margin = Padding.Empty;
-            button.FlatStyle = FlatStyle.Flat;
-            button.BackColor = Theme.Surface;
-            button.FlatAppearance.BorderColor = Theme.Border;
-            button.FlatAppearance.MouseOverBackColor = Theme.SurfaceHover;
-            button.FlatAppearance.MouseDownBackColor = Theme.Border;
+            return new PillButton { Size = new Size(ButtonWidthPx, RowHeightPx), Margin = Padding.Empty };
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -215,7 +202,7 @@ namespace ScreenTranslate
             value.Text = TriggerNames.Describe(trigger);
             hint.Text = trigger.IsMouse ? Texts.SettingsHowMouse : trigger.Key != 0 ? Texts.SettingsHowKey : Texts.SettingsHowModifiers;
             change.Text = Texts.SettingsChange;
-            value.Invalidate();
+            value.Active = false;
         }
 
         void StartCapture()
@@ -232,7 +219,7 @@ namespace ScreenTranslate
                 ? Texts.CapturePrompt
                 : TriggerNames.Describe(capturedModifiers, Texts.CaptureMore);
             hint.Text = hintText;
-            value.Invalidate();
+            value.Active = true;
         }
 
         void StopCapture()

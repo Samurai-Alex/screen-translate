@@ -1,5 +1,7 @@
 using System;
 using System.Drawing;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.Windows.Forms;
 
 namespace ScreenTranslate
@@ -67,43 +69,71 @@ namespace ScreenTranslate
         }
     }
 
-    /// A short status line next to the selected area.
+    /// A short status line next to the selected area: a pill with smooth edges, shown as a picture with see-through corners.
     sealed class Toast : OverlayWindow
     {
         const float FontPx = 15f;
-        const int PaddingX = 12;
-        const int PaddingY = 7;
+        const int PaddingX = 16;
+        const int PaddingY = 8;
         const int OffsetPx = 6;
         const int AutoHideMs = 3000;
 
+        static readonly StringFormat Centred = new StringFormat(StringFormatFlags.NoWrap | StringFormatFlags.NoClip)
+        {
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Center,
+        };
+
         readonly Timer hideTimer = new Timer { Interval = AutoHideMs };
-        string message = "";
-        Font font;
 
         public Toast() : base(true, true)
         {
-            BackColor = Theme.Surface;
             hideTimer.Tick += (s, e) => HideNow();
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= Native.WS_EX_LAYERED;
+                return cp;
+            }
         }
 
         /// Shows the message under the area, or above it when there is no room below.
         public void ShowNear(Rectangle area, string text, bool autoHide)
         {
             float scale = Native.DpiScaleAt(area.Location);
-            if (font != null) font.Dispose();
-            font = new Font(Theme.FontName, FontPx * scale, GraphicsUnit.Pixel);
-            message = text;
-            Size size = TextRenderer.MeasureText(text, font);
-            size = new Size(size.Width + (int)(2 * PaddingX * scale), size.Height + (int)(2 * PaddingY * scale));
-            Rectangle screen = Screen.FromRectangle(area).Bounds;
-            int offset = (int)(OffsetPx * scale);
-            int y = area.Bottom + offset + size.Height <= screen.Bottom ? area.Bottom + offset : area.Top - offset - size.Height;
-            int x = Math.Max(screen.Left, Math.Min(area.Left, screen.Right - size.Width));
-            Bounds = new Rectangle(new Point(x, y), size);
+            using (var font = new Font(Theme.UiFontName, FontPx * scale, GraphicsUnit.Pixel))
+            {
+                Size size = TextRenderer.MeasureText(text, font);
+                size = new Size(size.Width + (int)(2 * PaddingX * scale), size.Height + (int)(2 * PaddingY * scale));
+                Rectangle screen = Screen.FromRectangle(area).Bounds;
+                int offset = (int)(OffsetPx * scale);
+                int y = area.Bottom + offset + size.Height <= screen.Bottom ? area.Bottom + offset : area.Top - offset - size.Height;
+                int x = Math.Max(screen.Left, Math.Min(area.Left, screen.Right - size.Width));
+                Bounds = new Rectangle(new Point(x, y), size);
+                using (Bitmap picture = Draw(text, font, size))
+                    Native.ShowLayered(Handle, picture, Bounds.Location);
+            }
             hideTimer.Stop();
             if (autoHide) hideTimer.Start();
             if (!Visible) Show();
-            Invalidate();
+        }
+
+        static Bitmap Draw(string text, Font font, Size size)
+        {
+            var picture = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
+            var area = new Rectangle(Point.Empty, size);
+            using (var g = Graphics.FromImage(picture))
+            using (var brush = new SolidBrush(Theme.Text))
+            {
+                Theme.FillPill(g, Theme.Surface, area);
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                g.DrawString(text, font, brush, area, Centred);
+            }
+            return picture;
         }
 
         public void HideNow()
@@ -112,21 +142,9 @@ namespace ScreenTranslate
             Hide();
         }
 
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            using (var pen = new Pen(Theme.Border))
-                e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-            TextRenderer.DrawText(e.Graphics, message, font, ClientRectangle, Theme.Text,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
-            {
-                hideTimer.Dispose();
-                if (font != null) font.Dispose();
-            }
+            if (disposing) hideTimer.Dispose();
             base.Dispose(disposing);
         }
     }

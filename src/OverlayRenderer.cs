@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 
 namespace ScreenTranslate
@@ -50,17 +49,13 @@ namespace ScreenTranslate
         public static void Draw(Graphics g, OverlayContent content)
         {
             g.DrawImageUnscaled(content.Background, 0, 0);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
             // All fills first, so a block that grew never paints over its neighbour's text.
             foreach (var block in content.Blocks)
             {
-                using (var brush = new SolidBrush(block.Source.Colors.Background))
-                {
-                    FillRounded(g, brush, block.SourceBox);
-                    FillRounded(g, brush, block.Rect);
-                }
+                FillRounded(g, block.Source.Colors.Background, block.SourceBox);
+                FillRounded(g, block.Source.Colors.Background, block.Rect);
             }
             foreach (var block in content.Blocks)
             {
@@ -78,23 +73,14 @@ namespace ScreenTranslate
         /// The nearest system font to the original: bold when it was bold, monospaced when it was.
         static Font CreateFont(LayoutInput block, float fontPx)
         {
-            return new Font(block.Monospace ? Theme.MonospaceFontName : Theme.FontName, fontPx,
+            return new Font(block.Monospace ? Theme.MonospaceFontName : Theme.PageFontName, fontPx,
                 block.Bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
         }
 
-        static void FillRounded(Graphics g, Brush brush, RectangleF rect)
+        static void FillRounded(Graphics g, Color color, RectangleF rect)
         {
             rect.Inflate(BlockPaddingPx, BlockPaddingPx);
-            float d = CornerRadiusPx * 2;
-            using (var path = new GraphicsPath())
-            {
-                path.AddArc(rect.Left, rect.Top, d, d, 180, 90);
-                path.AddArc(rect.Right - d, rect.Top, d, d, 270, 90);
-                path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
-                path.AddArc(rect.Left, rect.Bottom - d, d, d, 90, 90);
-                path.CloseFigure();
-                g.FillPath(brush, path);
-            }
+            Theme.FillRounded(g, color, rect, CornerRadiusPx);
         }
     }
 }

@@ -32,7 +32,7 @@ namespace ScreenTranslate
         {
             bool region = args.Length >= 3 && args.Length <= 4 && args[0] == RegionSwitch;
             if (region) return TranslateRegionToFiles(args[1], args[2], args.Length == 4 ? args[3] : null);
-            if (args.Length == 2 && args[0] == SettingsSwitch) return ShowSettingsOnly(args[1]);
+            if (args.Length >= 2 && args.Length <= 3 && args[0] == SettingsSwitch) return ShowSettingsOnly(args[1], args.Length == 3 ? args[2] : null);
 
             bool first;
             using (var showSettings = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSettingsSignal))
@@ -61,11 +61,12 @@ namespace ScreenTranslate
             return 0;
         }
 
-        /// Look check: ScreenTranslate.exe --settings x,y
+        /// Look check: ScreenTranslate.exe --settings x,y [font]
         /// shows only the settings window at that screen point, without taking the focus and without saving anything.
-        static int ShowSettingsOnly(string position)
+        static int ShowSettingsOnly(string position, string font)
         {
             int[] n = position.Split(',').Select(int.Parse).ToArray();
+            if (font != null) Theme.UseUiFont(font);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             using (Icon icon = AppIcons.Window())

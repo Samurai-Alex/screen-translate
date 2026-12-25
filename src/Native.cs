@@ -32,6 +32,7 @@ namespace ScreenTranslate
         public const int WS_EX_TOPMOST = 0x8;
         public const int WS_EX_TRANSPARENT = 0x20;
         public const int WS_EX_TOOLWINDOW = 0x80;
+        public const int WS_EX_LAYERED = 0x80000;
         public const int WS_EX_NOACTIVATE = 0x08000000;
 
         public const uint INPUT_MOUSE = 0;
@@ -52,6 +53,14 @@ namespace ScreenTranslate
         public const uint ASFW_ANY = 0xFFFFFFFF;
 
         const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        const int DWMWCP_ROUND = 2;
+        const int DWMWA_BORDER_COLOR = 34;
+        const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
+        const int ULW_ALPHA = 2;
+        const byte AC_SRC_OVER = 0;
+        const byte AC_SRC_ALPHA = 1;
+        const byte FullyOpaque = 255;
         const uint MAPVK_VK_TO_VSC_EX = 4;
         const uint ScanCodeMask = 0xFF;
         const uint ExtendedPrefixMask = 0xFF00;
@@ -128,6 +137,22 @@ namespace ScreenTranslate
             public InputUnion Data;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct SIZE
+        {
+            public int Width;
+            public int Height;
+        }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        struct BLENDFUNCTION
+        {
+            public byte Operation;
+            public byte Flags;
+            public byte Alpha;
+            public byte Format;
+        }
+
         public delegate IntPtr LowLevelProc(int code, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -178,6 +203,28 @@ namespace ScreenTranslate
         [DllImport("shcore.dll")]
         static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
 
+        [DllImport("user32.dll")]
+        static extern IntPtr GetDC(IntPtr window);
+
+        [DllImport("user32.dll")]
+        static extern int ReleaseDC(IntPtr window, IntPtr dc);
+
+        [DllImport("gdi32.dll")]
+        static extern IntPtr CreateCompatibleDC(IntPtr dc);
+
+        [DllImport("gdi32.dll")]
+        static extern bool DeleteDC(IntPtr dc);
+
+        [DllImport("gdi32.dll")]
+        static extern IntPtr SelectObject(IntPtr dc, IntPtr item);
+
+        [DllImport("gdi32.dll")]
+        static extern bool DeleteObject(IntPtr item);
+
+        [DllImport("user32.dll")]
+        static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screenDc, ref POINT position, ref SIZE size,
+            IntPtr sourceDc, ref POINT sourcePoint, int colorKey, ref BLENDFUNCTION blend, int flags);
+
         /// The modifiers held right now. Inside a keyboard hook this is the state before the key being handled.
         public static KeyModifiers HeldModifiers()
         {
@@ -214,6 +261,39 @@ namespace ScreenTranslate
         {
             int on = 1;
             DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, ref on, sizeof(int));
+        }
+
+        /// Round corners without the system frame for a window that has no title bar.
+        /// Windows 10 ignores this: there every window is square.
+        public static void RoundCorners(IntPtr window)
+        {
+            int round = DWMWCP_ROUND, noFrame = DWMWA_COLOR_NONE;
+            DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+            DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, ref noFrame, sizeof(int));
+        }
+
+        /// Makes a picture with see-through pixels the whole content of a layered window, at that place of the screen.
+        public static void ShowLayered(IntPtr window, Bitmap picture, Point position)
+        {
+            IntPtr screen = GetDC(IntPtr.Zero);
+            IntPtr memory = CreateCompatibleDC(screen);
+            IntPtr bitmap = picture.GetHbitmap(Color.FromArgb(0));
+            IntPtr previous = SelectObject(memory, bitmap);
+            try
+            {
+                var to = new POINT { X = position.X, Y = position.Y };
+                var from = new POINT();
+                var size = new SIZE { Width = picture.Width, Height = picture.Height };
+                var blend = new BLENDFUNCTION { Operation = AC_SRC_OVER, Alpha = FullyOpaque, Format = AC_SRC_ALPHA };
+                UpdateLayeredWindow(window, screen, ref to, ref size, memory, ref from, 0, ref blend, ULW_ALPHA);
+            }
+            finally
+            {
+                SelectObject(memory, previous);
+                DeleteObject(bitmap);
+                DeleteDC(memory);
+                ReleaseDC(IntPtr.Zero, screen);
+            }
         }
 
         /// 1.0 on a monitor at 100 % scale, 1.5 at 150 %.
