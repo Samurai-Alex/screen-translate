@@ -9,11 +9,13 @@ namespace ScreenTranslate
         public const string FontName = "Segoe UI";
         public const string MonospaceFontName = "Consolas";
         public const float MenuFontPt = 9.5f;
+        public const string CheckMark = "✓";
 
         public static readonly Color Surface = Color.FromArgb(46, 43, 40);
         public static readonly Color SurfaceHover = Color.FromArgb(72, 66, 59);
         public static readonly Color Border = Color.FromArgb(96, 89, 80);
         public static readonly Color Text = Color.FromArgb(237, 230, 218);
+        public static readonly Color TextMuted = Color.FromArgb(178, 170, 158);
         public static readonly Color Accent = Color.FromArgb(156, 175, 136);
         public static readonly Color AccentPaused = Color.FromArgb(128, 122, 114);
 
@@ -32,8 +34,6 @@ namespace ScreenTranslate
 
         sealed class MenuRenderer : ToolStripProfessionalRenderer
         {
-            const string CheckMark = "✓";
-
             public MenuRenderer() : base(new MenuColors()) { }
 
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)

@@ -22,28 +22,56 @@ namespace ScreenTranslate
     static class Program
     {
         const string InstanceName = "ScreenTranslate.SingleInstance";
+        const string ShowSettingsSignal = "ScreenTranslate.ShowSettings";
         const string RegionSwitch = "--region";
+        const string SettingsSwitch = "--settings";
 
         [STAThread]
         static int Main(string[] args)
         {
             if (args.Length == 3 && args[0] == RegionSwitch) return TranslateRegionToFiles(args[1], args[2]);
+            if (args.Length == 2 && args[0] == SettingsSwitch) return ShowSettingsOnly(args[1]);
 
             bool first;
+            using (var showSettings = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSettingsSignal))
             using (new Mutex(true, InstanceName, out first))
             {
-                if (!first) return 0;
+                // The program has no window of its own, so starting it again is how a user asks "where is it?".
+                if (!first)
+                {
+                    // Only the program the user has just started may bring a window to the front; this passes the right on.
+                    Native.AllowSetForegroundWindow(Native.ASFW_ANY);
+                    showSettings.Set();
+                    return 0;
+                }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 try
                 {
-                    using (var app = new TrayApp()) Application.Run(app);
+                    using (var app = new TrayApp(showSettings)) Application.Run(app);
                 }
                 catch (Win32Exception)
                 {
                     MessageBox.Show(Texts.HookFailed, Texts.AppName);
                     return 1;
                 }
+            }
+            return 0;
+        }
+
+        /// Look check: ScreenTranslate.exe --settings x,y
+        /// shows only the settings window at that screen point, without taking the focus and without saving anything.
+        static int ShowSettingsOnly(string position)
+        {
+            int[] n = position.Split(',').Select(int.Parse).ToArray();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using (Icon icon = TrayApp.DrawIcon(Theme.Accent))
+            using (var window = new SettingsWindow(Trigger.Default, true, icon, false))
+            {
+                window.StartPosition = FormStartPosition.Manual;
+                window.Location = new Point(n[0], n[1]);
+                Application.Run(window);
             }
             return 0;
         }

@@ -3,19 +3,37 @@ namespace ScreenTranslate
     static class Texts
     {
         public const string AppName = "Перевод области";
-        public const string TrayHint = "Перевод области: зажмите боковую кнопку и обведите текст";
+        public const string TrayHintFormat = "Перевод области: {0}";
         public const string TrayHintPaused = "Перевод области: на паузе";
 
         public const string MenuPause = "Пауза";
-        public const string MenuButton = "Боковая кнопка";
-        public const string MenuButtonBack = "Задняя («Назад»)";
-        public const string MenuButtonForward = "Передняя («Вперёд»)";
-        public const string MenuAutostart = "Запускать вместе с Windows";
+        public const string MenuSettings = "Настройки…";
         public const string MenuExit = "Выход";
 
         public const string MenuCopyTranslation = "Копировать перевод";
         public const string MenuCopyOriginal = "Копировать оригинал";
         public const string MenuClose = "Закрыть";
+
+        public const string SettingsTitle = "Перевод области: настройки";
+        public const string SettingsTriggerHeading = "Чем выделять текст";
+        public const string SettingsChange = "Изменить";
+        public const string SettingsCancelChange = "Отмена";
+        public const string SettingsDone = "Готово";
+        public const string SettingsAutostart = "Запускать вместе с Windows";
+        public const string SettingsHowMouse = "Зажмите кнопку, обведите текст и отпустите. Короткий щелчок работает как обычно.";
+        public const string SettingsHowKey = "Зажмите, обведите текст мышью и отпустите. Короткое нажатие работает как обычно.";
+        public const string SettingsHowModifiers = "Зажмите клавиши, обведите текст мышью и отпустите.";
+        public const string CapturePrompt = "Нажмите кнопку мыши или клавишу…";
+        public const string CaptureMore = "…";
+        public const string CaptureHint = "Подойдут боковые кнопки и колёсико мыши, клавиша или сочетание с Ctrl, Alt, Shift. Esc отменяет.";
+        public const string CaptureNeedsMore = "Одной клавиши Ctrl, Alt или Shift мало: добавьте вторую или обычную клавишу.";
+        public const string CaptureKeyNotAllowed = "Эта клавиша не подходит, выберите другую.";
+
+        public const string TriggerBack = "Боковая кнопка «Назад»";
+        public const string TriggerForward = "Боковая кнопка «Вперёд»";
+        public const string TriggerMiddle = "Колёсико мыши (нажатие)";
+        public const string KeyJoin = " + ";
+        public const string KeyFallbackFormat = "Клавиша {0}";
 
         public const string Translating = "Перевожу…";
         public const string Copied = "Скопировано";
@@ -24,6 +42,6 @@ namespace ScreenTranslate
         public const string NoOcrLanguage = "В Windows не установлено распознавание английского";
         public const string AreaTooLarge = "Область слишком большая";
         public const string UnexpectedError = "Не получилось перевести";
-        public const string HookFailed = "Не удалось подключиться к мыши. Программа закроется.";
+        public const string HookFailed = "Не удалось подключиться к мыши или клавиатуре. Программа закроется.";
     }
 }

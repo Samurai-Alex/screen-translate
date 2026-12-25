@@ -31,6 +31,8 @@ namespace ScreenTranslate
         const int IconCornerPx = 8;
         const float IconFontPx = 22f;
         const string IconLetter = "Я";
+        // Windows cuts the tray hint at this length; a longer text makes NotifyIcon throw.
+        const int TrayTextLimit = 63;
 
         readonly string settingsPath = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), SettingsFile);
         readonly Settings settings;
@@ -39,15 +41,24 @@ namespace ScreenTranslate
         readonly Toast toast = new Toast();
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip menu = Theme.CreateMenu();
+        readonly Icon activeIcon = DrawIcon(Theme.Accent);
+        readonly Icon pausedIcon = DrawIcon(Theme.AccentPaused);
         readonly MouseHook hook;
         readonly SynchronizationContext ui;
+        readonly RegisteredWaitHandle settingsRequests;
 
+        // Both exist only while the trigger is on the keyboard.
+        KeyboardHook keyboard;
+        KeyTriggerLogic keyLogic;
+        SettingsWindow settingsWindow;
         ResultOverlay overlay;
         bool paused;
         int run;
 
-        public TrayApp()
+        /// showSettings is signalled when the program is started a second time.
+        public TrayApp(WaitHandle showSettings)
         {
+            bool firstRun = !File.Exists(settingsPath);
             settings = Settings.Load(settingsPath);
             ApplySettings();
 
@@ -55,11 +66,18 @@ namespace ScreenTranslate
             IntPtr handle = frame.Handle;
             ui = SynchronizationContext.Current;
 
-            hook = new MouseHook(OnMouse) { Trigger = settings.Button };
+            hook = new MouseHook(OnMouse);
+            ApplyTrigger();
             BuildMenu();
             tray.ContextMenuStrip = menu;
+            tray.DoubleClick += (s, e) => OpenSettings();
             tray.Visible = true;
             UpdateTray();
+
+            settingsRequests = ThreadPool.RegisterWaitForSingleObject(
+                showSettings, (state, timedOut) => ui.Post(_ => OpenSettings(), null), null, Timeout.Infinite, false);
+            // A new user sees at once what to hold and that the program is running.
+            if (firstRun) OpenSettings();
         }
 
         void ApplySettings()
@@ -74,56 +92,75 @@ namespace ScreenTranslate
             pause.CheckedChanged += (s, e) =>
             {
                 paused = pause.Checked;
-                gesture.Reset();
-                frame.Hide();
+                DropGesture();
                 UpdateTray();
             };
 
-            var back = new ToolStripMenuItem(Texts.MenuButtonBack);
-            var forward = new ToolStripMenuItem(Texts.MenuButtonForward);
-            Action<TriggerButton> choose = button =>
-            {
-                settings.Button = hook.Trigger = button;
-                back.Checked = button == TriggerButton.Back;
-                forward.Checked = button == TriggerButton.Forward;
-                ApplySettings();
-            };
-            back.Click += (s, e) => choose(TriggerButton.Back);
-            forward.Click += (s, e) => choose(TriggerButton.Forward);
-            back.Checked = settings.Button == TriggerButton.Back;
-            forward.Checked = settings.Button == TriggerButton.Forward;
-            var buttonMenu = new ToolStripMenuItem(Texts.MenuButton);
-            buttonMenu.DropDown = Theme.CreateMenu();
-            buttonMenu.DropDownItems.Add(back);
-            buttonMenu.DropDownItems.Add(forward);
-
-            var autostart = new ToolStripMenuItem(Texts.MenuAutostart) { CheckOnClick = true, Checked = settings.Autostart };
-            autostart.CheckedChanged += (s, e) =>
-            {
-                settings.Autostart = autostart.Checked;
-                ApplySettings();
-            };
-
             menu.Items.Add(pause);
-            menu.Items.Add(buttonMenu);
-            menu.Items.Add(autostart);
+            menu.Items.Add(Texts.MenuSettings, null, (s, e) => OpenSettings());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Texts.MenuExit, null, (s, e) => ExitThread());
         }
 
-        void UpdateTray()
+        void OpenSettings()
         {
-            Icon old = tray.Icon;
-            tray.Icon = DrawIcon(paused ? Theme.AccentPaused : Theme.Accent);
-            tray.Text = paused ? Texts.TrayHintPaused : Texts.TrayHint;
-            if (old != null)
+            if (settingsWindow != null)
             {
-                Native.DestroyIcon(old.Handle);
-                old.Dispose();
+                settingsWindow.Activate();
+                return;
+            }
+            settingsWindow = new SettingsWindow(settings.Trigger, settings.Autostart, activeIcon, true);
+            // The trigger does nothing while the window is open, so it can be pressed there to pick it again.
+            DropGesture();
+            settingsWindow.TriggerChosen += trigger =>
+            {
+                settings.Trigger = trigger;
+                ApplySettings();
+                ApplyTrigger();
+                UpdateTray();
+            };
+            settingsWindow.AutostartChanged += enabled =>
+            {
+                settings.Autostart = enabled;
+                ApplySettings();
+            };
+            settingsWindow.FormClosed += (s, e) => settingsWindow = null;
+            settingsWindow.Show();
+            settingsWindow.Activate();
+        }
+
+        bool Suspended { get { return paused || settingsWindow != null; } }
+
+        /// Points the hooks at the trigger from the settings.
+        void ApplyTrigger()
+        {
+            hook.Trigger = settings.Trigger.Button;
+            DropGesture();
+            bool onKeyboard = keyLogic != null;
+            if (onKeyboard && keyboard == null) keyboard = new KeyboardHook(OnKey);
+            if (!onKeyboard && keyboard != null)
+            {
+                keyboard.Dispose();
+                keyboard = null;
             }
         }
 
-        static Icon DrawIcon(Color colour)
+        /// Forgets a half-made selection and the keys seen so far.
+        void DropGesture()
+        {
+            gesture.Reset();
+            frame.Hide();
+            keyLogic = settings.Trigger.IsMouse ? null : new KeyTriggerLogic(settings.Trigger);
+        }
+
+        void UpdateTray()
+        {
+            string text = paused ? Texts.TrayHintPaused : string.Format(Texts.TrayHintFormat, TriggerNames.Describe(settings.Trigger));
+            tray.Icon = paused ? pausedIcon : activeIcon;
+            tray.Text = text.Length > TrayTextLimit ? text.Substring(0, TrayTextLimit) : text;
+        }
+
+        public static Icon DrawIcon(Color colour)
         {
             using (var bitmap = new Bitmap(IconSizePx, IconSizePx))
             using (var g = Graphics.FromImage(bitmap))
@@ -150,7 +187,7 @@ namespace ScreenTranslate
         /// Runs inside the mouse hook: only quick work here, the rest is posted to the message loop.
         bool OnMouse(MouseEventKind kind, Point position)
         {
-            if (paused) return false;
+            if (Suspended) return false;
             switch (kind)
             {
                 case MouseEventKind.TriggerDown:
@@ -162,8 +199,37 @@ namespace ScreenTranslate
                     return Apply(gesture.Move(position));
                 default:
                     if (overlay != null && !overlay.Covers(position)) ui.Post(_ => CloseOverlay(), null);
+                    // A click while the keys are held means the keys were for that click (Ctrl+Alt+click), not for a selection.
+                    if (keyLogic != null && gesture.Active)
+                    {
+                        keyLogic.Cancel();
+                        gesture.Reset();
+                        frame.Hide();
+                    }
                     return false;
             }
+        }
+
+        /// Runs inside the keyboard hook, with the same rule: only quick work here.
+        bool OnKey(int key, bool down)
+        {
+            if (Suspended) return false;
+            KeyResult result = down ? keyLogic.Down(key, Native.HeldModifiers()) : keyLogic.Up(key);
+            switch (result.Signal)
+            {
+                case KeySignal.TriggerDown:
+                    ui.Post(_ => CloseOverlay(), null);
+                    Apply(gesture.TriggerDown(MouseHook.CursorPosition()));
+                    break;
+                case KeySignal.TriggerUp:
+                    Apply(gesture.TriggerUp(MouseHook.CursorPosition()));
+                    break;
+                case KeySignal.Cancel:
+                    gesture.Reset();
+                    frame.Hide();
+                    break;
+            }
+            return result.Swallow;
         }
 
         bool Apply(GestureResult result)
@@ -186,7 +252,10 @@ namespace ScreenTranslate
                     ui.Post(_ => Translate(selection), null);
                     break;
                 case GestureSignal.ReplayClick:
-                    ui.Post(_ => hook.ReplayClick(), null);
+                    // Modifiers alone were never held back, so there is nothing to send again.
+                    Trigger trigger = settings.Trigger;
+                    if (trigger.IsMouse) ui.Post(_ => hook.ReplayClick(), null);
+                    else if (trigger.Key != 0) ui.Post(_ => KeyboardHook.ReplayPress(trigger.Key), null);
                     break;
             }
             return result.Swallow;
@@ -236,9 +305,17 @@ namespace ScreenTranslate
         {
             if (disposing)
             {
+                settingsRequests.Unregister(null);
                 hook.Dispose();
+                if (keyboard != null) keyboard.Dispose();
+                if (settingsWindow != null) settingsWindow.Close();
                 tray.Visible = false;
                 tray.Dispose();
+                foreach (Icon icon in new[] { activeIcon, pausedIcon })
+                {
+                    Native.DestroyIcon(icon.Handle);
+                    icon.Dispose();
+                }
                 menu.Dispose();
                 CloseOverlay();
                 frame.Dispose();

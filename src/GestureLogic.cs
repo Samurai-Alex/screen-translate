@@ -17,7 +17,7 @@ namespace ScreenTranslate
         }
     }
 
-    /// Turns side-button presses and mouse moves into "plain click" or "area selected".
+    /// Turns presses of the trigger and mouse moves into "plain click" or "area selected".
     public sealed class GestureLogic
     {
         public const int DragThresholdPx = 6;
@@ -30,6 +30,9 @@ namespace ScreenTranslate
         State state = State.Idle;
         Point anchor;
         Point current;
+
+        /// True from the press of the trigger until its release.
+        public bool Active { get { return state != State.Idle; } }
 
         public Rectangle Selection
         {

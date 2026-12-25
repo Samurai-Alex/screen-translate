@@ -501,23 +501,170 @@ namespace ScreenTranslate.Tests
         public static void DefaultsWhenEmpty()
         {
             var s = Settings.Parse("");
-            Check.Equal(TriggerButton.Back, s.Button);
+            Check.Equal(Trigger.Default, s.Trigger);
+            Check.Equal(TriggerButton.Back, s.Trigger.Button);
             Check.True(s.Autostart, "autostart on by default");
         }
 
         public static void RoundTrip()
         {
-            var s = new Settings { Button = TriggerButton.Forward, Autostart = false };
+            var s = new Settings { Trigger = new Trigger(TriggerButton.Forward), Autostart = false };
             var parsed = Settings.Parse(s.Serialize());
-            Check.Equal(TriggerButton.Forward, parsed.Button);
+            Check.Equal(TriggerButton.Forward, parsed.Trigger.Button);
             Check.True(!parsed.Autostart, "autostart off kept");
+        }
+
+        public static void KeyTriggerRoundTrip()
+        {
+            var s = new Settings { Trigger = new Trigger(KeyQ, KeyModifiers.Ctrl | KeyModifiers.Alt) };
+            Check.Equal(s.Trigger, Settings.Parse(s.Serialize()).Trigger);
         }
 
         public static void UnknownAndBrokenLinesAreIgnored()
         {
-            var s = Settings.Parse("colour=green\r\nbutton=sideways\r\nnonsense\r\nautostart=off\r\n");
-            Check.Equal(TriggerButton.Back, s.Button);
+            var s = Settings.Parse("colour=green\r\ntrigger=sideways\r\nnonsense\r\nautostart=off\r\n");
+            Check.Equal(Trigger.Default, s.Trigger);
             Check.True(!s.Autostart, "valid line still applied");
+        }
+
+        const int KeyQ = 0x51;
+    }
+
+    public static class TriggerTests
+    {
+        const int KeyQ = 0x51, KeyF8 = 0x77, LeftCtrl = 0xA2, LeftWin = 0x5B;
+
+        static Trigger Parsed(string text)
+        {
+            Trigger t;
+            Check.True(Trigger.TryParse(text, out t), "parses: " + text);
+            return t;
+        }
+
+        static void Rejected(string text)
+        {
+            Trigger t;
+            Check.True(!Trigger.TryParse(text, out t), "rejected: " + text);
+            Check.Equal(Trigger.Default, t, "default left after: " + text);
+        }
+
+        public static void MouseButtonsParse()
+        {
+            Check.Equal(TriggerButton.Back, Parsed("back").Button);
+            Check.Equal(TriggerButton.Forward, Parsed("Forward").Button);
+            Check.Equal(TriggerButton.Middle, Parsed("middle").Button);
+            Check.Equal("middle", new Trigger(TriggerButton.Middle).ToString());
+        }
+
+        public static void KeysAndModifiersParse()
+        {
+            Check.Equal(new Trigger(KeyF8, KeyModifiers.None), Parsed("119"));
+            Check.Equal(new Trigger(KeyQ, KeyModifiers.Ctrl | KeyModifiers.Shift), Parsed("shift+ctrl+81"));
+            Check.Equal(new Trigger(0, KeyModifiers.Ctrl | KeyModifiers.Alt), Parsed("ctrl+alt"));
+            Check.Equal("ctrl+alt+81", new Trigger(KeyQ, KeyModifiers.Alt | KeyModifiers.Ctrl).ToString());
+        }
+
+        public static void BadValuesAreRejected()
+        {
+            foreach (string text in new[] { "", "none", "3", "back, forward", "ctrl", "ctrl+", "ctrl+none", "81+82", "ctrl+0", "999", "1" })
+                Rejected(text);
+        }
+
+        public static void OneModifierAloneIsNotATrigger()
+        {
+            Check.True(!new Trigger(0, KeyModifiers.Alt).IsValid, "alt alone");
+            Check.True(new Trigger(0, KeyModifiers.Alt | KeyModifiers.Shift).IsValid, "two modifiers");
+        }
+
+        public static void ModifierWindowsAndEscapeKeysCannotBeTheKey()
+        {
+            Check.True(!new Trigger(LeftCtrl, KeyModifiers.Alt).IsValid, "ctrl as the key");
+            Check.True(!new Trigger(LeftWin, KeyModifiers.None).IsValid, "windows key");
+            Check.True(!new Trigger(VirtualKeys.Escape, KeyModifiers.Ctrl).IsValid, "escape");
+        }
+    }
+
+    public static class KeyTriggerLogicTests
+    {
+        const int KeyQ = 0x51, KeyW = 0x57, LeftCtrl = 0xA2, RightCtrl = 0xA3, LeftAlt = 0xA4, LeftShift = 0xA0;
+        const KeyModifiers CtrlAlt = KeyModifiers.Ctrl | KeyModifiers.Alt;
+
+        static void Expect(bool swallow, KeySignal signal, KeyResult actual, string what)
+        {
+            Check.Equal(signal, actual.Signal, what);
+            Check.Equal(swallow, actual.Swallow, what + " swallow");
+        }
+
+        public static void KeyWithModifiersIsHeldBackFromDownToUp()
+        {
+            var logic = new KeyTriggerLogic(new Trigger(KeyQ, KeyModifiers.Ctrl));
+            Expect(false, KeySignal.None, logic.Down(LeftCtrl, KeyModifiers.None), "modifier passes");
+            Expect(true, KeySignal.TriggerDown, logic.Down(KeyQ, KeyModifiers.Ctrl), "key down");
+            Expect(true, KeySignal.None, logic.Down(KeyQ, KeyModifiers.Ctrl), "repeat");
+            Expect(false, KeySignal.None, logic.Up(LeftCtrl), "modifier released first");
+            Expect(true, KeySignal.TriggerUp, logic.Up(KeyQ), "key up");
+            Expect(false, KeySignal.None, logic.Up(KeyQ), "stray up");
+        }
+
+        public static void KeyWithOtherModifiersIsNotTheTrigger()
+        {
+            var logic = new KeyTriggerLogic(new Trigger(KeyQ, KeyModifiers.Ctrl));
+            Expect(false, KeySignal.None, logic.Down(KeyQ, KeyModifiers.None), "no modifier");
+            Expect(false, KeySignal.None, logic.Down(KeyQ, KeyModifiers.Ctrl | KeyModifiers.Shift), "extra modifier");
+            Expect(false, KeySignal.None, logic.Down(KeyW, KeyModifiers.Ctrl), "other key");
+            Expect(false, KeySignal.None, logic.Up(KeyQ), "up of a passed key");
+        }
+
+        public static void ModifiersAloneStartWhenTheLastOneGoesDown()
+        {
+            var logic = new KeyTriggerLogic(new Trigger(0, CtrlAlt));
+            Expect(false, KeySignal.None, logic.Down(LeftCtrl, KeyModifiers.None), "first modifier");
+            Expect(false, KeySignal.TriggerDown, logic.Down(LeftAlt, KeyModifiers.Ctrl), "second modifier");
+            Expect(false, KeySignal.None, logic.Down(LeftAlt, CtrlAlt), "repeat");
+            Expect(false, KeySignal.TriggerUp, logic.Up(LeftCtrl), "either one released");
+            Expect(false, KeySignal.None, logic.Up(LeftAlt), "the other released");
+        }
+
+        public static void ModifiersAloneNeedExactlyTheSet()
+        {
+            var logic = new KeyTriggerLogic(new Trigger(0, CtrlAlt));
+            Expect(false, KeySignal.None, logic.Down(LeftAlt, KeyModifiers.Ctrl | KeyModifiers.Shift), "extra modifier held");
+            Expect(false, KeySignal.None, logic.Down(RightCtrl, CtrlAlt), "already complete before");
+        }
+
+        public static void AnotherKeyWithModifiersAloneCancelsUntilRelease()
+        {
+            var logic = new KeyTriggerLogic(new Trigger(0, CtrlAlt));
+            logic.Down(LeftAlt, KeyModifiers.Ctrl);
+            Expect(false, KeySignal.Cancel, logic.Down(KeyQ, CtrlAlt), "shortcut key");
+            Expect(false, KeySignal.None, logic.Down(KeyW, CtrlAlt), "second key");
+            Expect(false, KeySignal.None, logic.Down(LeftAlt, CtrlAlt), "repeat does not start again");
+            Expect(false, KeySignal.None, logic.Up(LeftAlt), "release after cancel");
+            Expect(false, KeySignal.TriggerDown, logic.Down(LeftAlt, KeyModifiers.Ctrl), "fresh press works again");
+        }
+
+        public static void ExtraModifierCancelsModifiersAlone()
+        {
+            var logic = new KeyTriggerLogic(new Trigger(0, CtrlAlt));
+            logic.Down(LeftAlt, KeyModifiers.Ctrl);
+            Expect(false, KeySignal.Cancel, logic.Down(LeftShift, CtrlAlt), "third modifier");
+        }
+
+        public static void CancelKeepsTheKeyHiddenButEndsWithoutSignal()
+        {
+            var logic = new KeyTriggerLogic(new Trigger(KeyQ, KeyModifiers.None));
+            logic.Down(KeyQ, KeyModifiers.None);
+            logic.Cancel();
+            Expect(true, KeySignal.None, logic.Down(KeyQ, KeyModifiers.None), "repeat after cancel");
+            Expect(true, KeySignal.None, logic.Up(KeyQ), "up after cancel");
+            Expect(true, KeySignal.TriggerDown, logic.Down(KeyQ, KeyModifiers.None), "next press");
+        }
+
+        public static void CancelWhenNothingIsHeldChangesNothing()
+        {
+            var logic = new KeyTriggerLogic(new Trigger(KeyQ, KeyModifiers.None));
+            logic.Cancel();
+            Expect(true, KeySignal.TriggerDown, logic.Down(KeyQ, KeyModifiers.None), "press");
         }
     }
 }
